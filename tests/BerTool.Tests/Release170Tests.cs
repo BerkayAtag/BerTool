@@ -70,6 +70,25 @@ public sealed class Release170Tests : IDisposable
         Assert.Equal(healthy ? CheckLevel.Ok : CheckLevel.Risk, status.Level);
     }
 
+    [Theory]
+    [InlineData(ServiceExpectation.NotInstalled, "Zabbix Agent 2", true)]
+    [InlineData(ServiceExpectation.NotRunning, "Zabbix Agent 2", true)]
+    [InlineData(ServiceExpectation.NotInstalled, "ZabbixAgent", false)]
+    [InlineData(ServiceExpectation.Running, "Zabbix Agent 2", true)]
+    public void Beklenti_YasakServisBenzerAdliServislerleKaristirilmaz(
+        ServiceExpectation expectation,
+        string installedService,
+        bool healthy)
+    {
+        // Eski "Zabbix Agent" yasaklandığında kurulu olması beklenen
+        // "Zabbix Agent 2" yanlış alarm üretmemeli.
+        var product = CreateProduct("eski-zabbix", "Zabbix Agent", expectation);
+
+        var status = ProductHealthEvaluator.Evaluate(product, [Service(installedService, "Running")]);
+
+        Assert.Equal(healthy, status.IsHealthy);
+    }
+
     [Fact]
     public void Beklenti_ServisListesiBossaYasakServisUygunSayilmaz()
     {
