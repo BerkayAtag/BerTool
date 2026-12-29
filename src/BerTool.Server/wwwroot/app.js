@@ -24,6 +24,7 @@ const state = {
     currentView: 'dashboard',
     dashboard: null,
     products: [],
+    policy: null,
     settings: null,
     filters: {
         status: 'all',
@@ -58,13 +59,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat('tr-TR', {
 });
 
 const relativeTimeFormatter = new Intl.RelativeTimeFormat('tr', { numeric: 'auto' });
-
-const statusLabels = {
-    all: 'Tümü',
-    healthy: 'Sağlıklı',
-    risky: 'Riskli',
-    offline: 'Çevrimdışı'
-};
 
 function byId(id) {
     return document.getElementById(id);
@@ -433,6 +427,8 @@ async function switchView(viewName) {
         await loadDashboard();
     } else if (viewName === 'products') {
         await loadProducts();
+    } else if (viewName === 'policy') {
+        await loadPolicy();
     } else if (viewName === 'settings') {
         await loadSettings();
     }
@@ -531,11 +527,12 @@ async function loadDashboard(options = {}) {
 }
 
 function renderSummary() {
-    const summary = state.dashboard?.summary || { total: 0, healthy: 0, risky: 0, offline: 0 };
+    const summary = state.dashboard?.summary || { total: 0, healthy: 0, risky: 0, offline: 0, warning: 0 };
     byId('summary-total').textContent = formatCount(summary.total);
     byId('summary-healthy').textContent = formatCount(summary.healthy);
     byId('summary-risky').textContent = formatCount(summary.risky);
     byId('summary-offline').textContent = formatCount(summary.offline);
+    byId('warning-count').textContent = summary.warning > 0 ? ` (${formatCount(summary.warning)})` : '';
 
     document.querySelectorAll('[data-status-filter]').forEach(element => {
         element.classList.toggle('active', element.dataset.statusFilter === state.filters.status);
@@ -608,20 +605,28 @@ function renderMachineTable() {
     }
 
     body.innerHTML = machines.map(machine => {
-        const failingProducts = (machine.productStatuses || []).filter(product => !product.isHealthy);
+        const productChips = level => (machine.productStatuses || [])
+            .filter(product => product.level === level)
+            .map(product => ({ label: product.displayName, title: product.details, level }));
 
         // Servis dışı risk nedenleri (ör. BitLocker) ürün listesinde yer almaz.
         // Eskiden yalnızca ürünlere bakıldığı için BitLocker yüzünden riskli
         // olan makine "Sorun yok" etiketiyle görünüyordu.
-        const otherReasons = (machine.riskReasons || [])
-            .filter(reason => !/^Servis sorunu:/i.test(reason));
-        const issueChips = failingProducts
-            .map(product => ({ label: product.displayName, title: product.details }))
-            .concat(otherReasons.map(reason => ({ label: riskReasonLabel(reason), title: reason })));
+        const reasonChips = (reasons, level) => (reasons || [])
+            .filter(reason => !/^Servis (sorunu|uyarısı):/i.test(reason))
+            .map(reason => ({ label: riskReasonLabel(reason), title: reason, level }));
+
+        // Riskler her zaman uyarılardan önce gelir.
+        const issueChips = [
+            ...productChips('risk'),
+            ...reasonChips(machine.riskReasons, 'risk'),
+            ...productChips('warning'),
+            ...reasonChips(machine.warnings, 'warning')
+        ];
 
         const issues = issueChips.length > 0
             ? issueChips.slice(0, 2).map(chip =>
-                `<span class="chip" title="${escapeHtml(chip.title)}">${escapeHtml(chip.label)}</span>`
+                `<span class="chip${chip.level === 'warning' ? ' chip-warning' : ''}" title="${escapeHtml((chip.level === 'warning' ? 'Uyarı · ' : '') + chip.title)}">${escapeHtml(chip.label)}</span>`
             ).join('') + (issueChips.length > 2
                 ? `<span class="chip chip-neutral" title="${escapeHtml(issueChips.slice(2).map(chip => chip.label).join(', '))}">+${issueChips.length - 2}</span>`
                 : '')
@@ -634,6 +639,9 @@ function renderMachineTable() {
             : '<span class="text-warn"> · eski yapılandırma</span>') +
             (machine.usesPreviousApiKey
                 ? '<span class="text-warn" title="Bu makine yenilenmeden önceki ajan API anahtarını kullanıyor; ayarı güncellenmeli."> · eski anahtar</span>'
+                : '') +
+            (machine.hasExceptions
+                ? '<span title="Bu makineye güvenlik politikasındaki bir istisna uygulanıyor."> · istisna</span>'
                 : '');
 
         const firstIp = machine.ipAddresses?.[0] || '-';
@@ -834,6 +842,7 @@ async function openMachineDetail(machineId) {
         const detail = await api(`/api/admin/machines/${encodeURIComponent(machineId)}`);
         openModal(renderMachineDetail(detail), true, { initialFocus: '.modal-close' });
         bindServiceSearch();
+        byId('detail-add-exception').addEventListener('click', () => openExceptionForMachine(detail.summary));
     } catch (error) {
         if (!error.handled) {
             toast(`Makine ayrıntısı alınamadı: ${describeError(error)}`, 'error');
@@ -846,7 +855,6 @@ function renderMachineDetail(detail) {
     const report = detail.latestReport;
     const riskReasons = summary.riskReasons || [];
     const productStatuses = summary.productStatuses || [];
-    const bitLockerVolumes = report.bitLockerVolumes || [];
     const ipAddresses = report.ipAddresses || [];
     const disks = report.physicalDiskDetails || [];
     const services = report.services || [];
@@ -857,28 +865,13 @@ function renderMachineDetail(detail) {
         : productStatuses.map(product => `
             <tr>
                 <td>${escapeHtml(product.displayName)}</td>
-                <td class="${product.isHealthy ? 'text-ok' : 'text-bad'}">${escapeHtml(product.statusText)}</td>
+                <td class="${levelClass(product.level)}">${escapeHtml(product.statusText)}</td>
                 <td>${escapeHtml(product.details || '-')}</td>
             </tr>`).join('');
 
     const reasonMarkup = riskReasons.length === 0
         ? '<ul class="reason-list ok"><li>Cihaz için risk nedeni bildirilmedi.</li></ul>'
         : `<ul class="reason-list">${riskReasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>`;
-
-    const bitLockerMarkup = report.isBitLockerApplicable
-        ? (bitLockerVolumes.length === 0
-            ? '<p class="muted small">BitLocker bilgisi okunamadı.</p>'
-            : `<table class="compact-table">
-                <thead><tr><th>Sürücü</th><th>Yöntem</th><th>Koruma</th><th>Durum</th></tr></thead>
-                <tbody>${bitLockerVolumes.map(volume => `
-                    <tr>
-                        <td>${escapeHtml(volume.driveLetter)}</td>
-                        <td>${escapeHtml(volume.encryptionMethod)}</td>
-                        <td>${escapeHtml(bitLockerProtectionLabel(volume))}</td>
-                        <td class="${volume.isHealthy ? 'text-ok' : 'text-bad'}">${volume.isHealthy ? 'Uygun' : 'Riskli'}</td>
-                    </tr>`).join('')}</tbody>
-            </table>`)
-        : '<p class="muted small">Bu cihaz modelinde BitLocker kontrolü uygulanmıyor (VMware).</p>';
 
     const network = report.networkQuality || {};
     const ipMarkup = ipAddresses.length === 0
@@ -948,6 +941,7 @@ function renderMachineDetail(detail) {
             <div class="detail-section">
                 <h3>Risk Değerlendirmesi</h3>
                 ${reasonMarkup}
+                ${machinePolicyMarkup(detail)}
             </div>
 
             <div class="detail-section">
@@ -985,7 +979,7 @@ function renderMachineDetail(detail) {
                 </div>
                 <div class="detail-card">
                     <h4>BitLocker</h4>
-                    ${bitLockerMarkup}
+                    ${machineBitLockerMarkup(detail.bitLocker)}
                 </div>
                 <div class="detail-card">
                     <h4>IP Adresleri</h4>
@@ -1021,6 +1015,7 @@ function renderMachineDetail(detail) {
                 <button class="btn btn-danger-soft" type="button"
                     data-delete-machine="${escapeHtml(summary.machineId)}"
                     data-machine-name="${escapeHtml(textOr(summary.machineName))}">Makineyi sil</button>
+                <button id="detail-add-exception" class="btn btn-secondary btn-push" type="button">İstisna ekle</button>
                 <button class="btn btn-secondary" type="button" data-close-modal>Kapat</button>
             </div>
         </div>`;
@@ -1050,7 +1045,7 @@ async function loadProducts() {
         if (error.status !== 401) {
             toast(`Ürün tanımları alınamadı: ${describeError(error)}`, 'error');
             byId('product-table-body').innerHTML =
-                '<tr><td colspan="7" class="empty-state">Ürün tanımları yüklenemedi.</td></tr>';
+                '<tr><td colspan="8" class="empty-state">Ürün tanımları yüklenemedi.</td></tr>';
         }
     }
 }
@@ -1058,7 +1053,7 @@ async function loadProducts() {
 function renderProductTable() {
     const body = byId('product-table-body');
     if (state.products.length === 0) {
-        body.innerHTML = '<tr><td colspan="7" class="empty-state">Henüz ürün tanımı yok. “Yeni ürün” ile başlayın.</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="empty-state">Henüz ürün tanımı yok. “Yeni ürün” ile başlayın.</td></tr>';
         return;
     }
 
@@ -1069,7 +1064,8 @@ function renderProductTable() {
                 <div class="cell-sub">${escapeHtml(product.id)}</div>
             </td>
             <td><div class="chip-list">${product.serviceNames.map(name => `<span class="code-chip">${escapeHtml(name)}</span>`).join('')}</div></td>
-            <td>${product.matchMode === 'any' ? 'En az biri çalışmalı' : 'Tümü çalışmalı'}</td>
+            <td>${expectationLabel(product)}</td>
+            <td><span class="badge ${product.severity === 'warning' ? 'badge-warning-soft' : 'badge-risky'}">${product.severity === 'warning' ? 'Uyarı' : 'Riskli'}</span></td>
             <td><span class="badge ${product.enabled ? 'badge-success-soft' : 'badge-neutral'}">${product.enabled ? 'Aktif' : 'Pasif'}</span></td>
             <td>${escapeHtml(product.sortOrder)}</td>
             <td>${escapeHtml(formatDate(product.updatedAtUtc))}</td>
@@ -1107,11 +1103,31 @@ function openProductForm(product) {
                 </label>
                 <div class="field-row">
                     <label class="field">
-                        <span>Eşleşme modu</span>
-                        <select id="product-match">
-                            <option value="all"${editing && product.matchMode === 'all' ? ' selected' : ''}>Tümü çalışmalı</option>
-                            <option value="any"${editing && product.matchMode === 'any' ? ' selected' : ''}>En az biri çalışmalı</option>
+                        <span>Beklenen durum</span>
+                        <select id="product-expectation">
+                            ${[
+                                ['running', 'Çalışıyor olmalı'],
+                                ['installed', 'Kurulu olması yeterli'],
+                                ['notRunning', 'Çalışmıyor olmalı'],
+                                ['notInstalled', 'Kurulu olmamalı']
+                            ].map(([value, label]) =>
+                                `<option value="${value}"${product?.expectation === value ? ' selected' : ''}>${label}</option>`).join('')}
                         </select>
+                        <small>"Olmamalı" seçenekleri izin verilmeyen yazılımlar içindir.</small>
+                    </label>
+                    <label class="field">
+                        <span>Birden çok servis varsa</span>
+                        <select id="product-match">
+                            <option value="all"${editing && product.matchMode === 'all' ? ' selected' : ''}>Tümü karşılamalı</option>
+                            <option value="any"${editing && product.matchMode === 'any' ? ' selected' : ''}>En az biri yeterli</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="field-row">
+                    <label class="field">
+                        <span>Karşılanmazsa</span>
+                        <select id="product-severity">${severityOptions(product?.severity || 'risk', false)}</select>
+                        <small>"Yalnızca uyarı ver" seçilirse makine sağlıklı kalır.</small>
                     </label>
                     <label class="field">
                         <span>Sıralama</span>
@@ -1123,8 +1139,10 @@ function openProductForm(product) {
                     <span class="switch-track" aria-hidden="true"></span>
                     <span>Ürün aktif olarak değerlendirilsin</span>
                 </label>
+                <div id="product-preview" class="preview-box hidden" role="status"></div>
                 <p id="product-form-error" class="form-error hidden" role="alert"></p>
                 <div class="modal-footer">
+                    <button id="product-preview-button" class="btn btn-secondary btn-push" type="button">Etkiyi önizle</button>
                     <button class="btn btn-secondary" type="button" data-close-modal>Vazgeç</button>
                     <button id="product-save" class="btn btn-primary" type="submit">${editing ? 'Değişiklikleri kaydet' : 'Ürünü oluştur'}</button>
                 </div>
@@ -1133,6 +1151,19 @@ function openProductForm(product) {
 
     openModal(markup, false, { initialFocus: '#product-name' });
     byId('product-form').addEventListener('submit', event => saveProduct(event, product?.id));
+    byId('product-preview-button').addEventListener('click', event => previewPolicy(
+        { productId: product?.id || null, product: collectProductForm() },
+        event.currentTarget,
+        byId('product-preview'),
+        byId('product-form-error')));
+
+    // "Olmamalı" beklentisinde tek bir servis bile kuralı bozar; eşleşme modunun
+    // etkisi yoktur.
+    const updateMatchMode = () => {
+        byId('product-match').disabled = byId('product-expectation').value.startsWith('not');
+    };
+    byId('product-expectation').addEventListener('change', updateMatchMode);
+    updateMatchMode();
 
     const initialSnapshot = productFormSnapshot();
     setModalDirtyCheck(() => productFormSnapshot() !== initialSnapshot);
@@ -1142,10 +1173,27 @@ function productFormSnapshot() {
     return JSON.stringify([
         byId('product-name')?.value,
         byId('product-services')?.value,
+        byId('product-expectation')?.value,
         byId('product-match')?.value,
+        byId('product-severity')?.value,
         byId('product-sort')?.value,
         byId('product-enabled')?.checked
     ]);
+}
+
+function collectProductForm() {
+    return {
+        displayName: byId('product-name').value.trim(),
+        serviceNames: byId('product-services').value
+            .split(/[\n,;]+/)
+            .map(name => name.trim())
+            .filter(Boolean),
+        expectation: byId('product-expectation').value,
+        matchMode: byId('product-match').value,
+        severity: byId('product-severity').value,
+        enabled: byId('product-enabled').checked,
+        sortOrder: Number(byId('product-sort').value || 0)
+    };
 }
 
 async function saveProduct(event, productId) {
@@ -1155,29 +1203,17 @@ async function saveProduct(event, productId) {
     errorElement.classList.add('hidden');
     const saveButton = byId('product-save');
 
-    const displayName = byId('product-name').value.trim();
-    const serviceNames = byId('product-services').value
-        .split(/[\n,;]+/)
-        .map(name => name.trim())
-        .filter(Boolean);
+    const payload = collectProductForm();
 
-    if (!displayName) {
+    if (!payload.displayName) {
         showProductFormError('Ürün adı zorunludur.');
         return;
     }
 
-    if (serviceNames.length === 0) {
+    if (payload.serviceNames.length === 0) {
         showProductFormError('En az bir servis adı girilmelidir.');
         return;
     }
-
-    const payload = {
-        displayName,
-        serviceNames,
-        matchMode: byId('product-match').value,
-        enabled: byId('product-enabled').checked,
-        sortOrder: Number(byId('product-sort').value || 0)
-    };
 
     setButtonBusy(saveButton, true, 'Kaydediliyor...');
 
@@ -1246,12 +1282,39 @@ async function loadSettings() {
         byId('settings-history-limit').value = state.settings.historyLimit;
         updateConfigVersionUi(state.settings.configVersion);
         updateAgentKeyState();
+        byId('bootstrap-panel').classList.toggle('hidden', !state.settings.bootstrapCredentialsPresent);
         renderAdSettings(state.settings.ad);
         renderAgentConfigExample();
     } catch (error) {
         if (error.status !== 401) {
             toast(`Sunucu ayarları alınamadı: ${describeError(error)}`, 'error');
         }
+    }
+}
+
+async function deleteBootstrapCredentials() {
+    if (!window.confirm(
+        'İlk kurulum bilgileri dosyası sunucudan silinsin mi?\n\n' +
+        'Dosyadaki yönetici şifresini ve ajan API anahtarını kaydettiğinizden emin olun. ' +
+        'Şifre ve anahtar geçerliliğini korur, yalnızca düz metin kopyası silinir.')) {
+        return;
+    }
+
+    const button = byId('delete-bootstrap-button');
+    setButtonBusy(button, true, 'Siliniyor...');
+
+    try {
+        await api('/api/admin/bootstrap-credentials', { method: 'DELETE' });
+        byId('bootstrap-panel').classList.add('hidden');
+        toast('İlk kurulum bilgileri dosyası silindi.', 'success');
+    } catch (error) {
+        if (error.status === 404) {
+            byId('bootstrap-panel').classList.add('hidden');
+        } else if (!error.handled) {
+            toast(`Dosya silinemedi: ${describeError(error)}`, 'error');
+        }
+    } finally {
+        setButtonBusy(button, false);
     }
 }
 
@@ -1995,6 +2058,8 @@ function bindEvents() {
     byId('rotate-key-button').addEventListener('click', rotateAgentKey);
     byId('revoke-previous-key-button').addEventListener('click', revokePreviousAgentKey);
     byId('ad-test-button').addEventListener('click', testAdConnection);
+    byId('delete-bootstrap-button').addEventListener('click', deleteBootstrapCredentials);
+    bindPolicyEvents();
 
     byId('copy-key-button').addEventListener('click', () => {
         const value = byId('rotated-key-value').value;

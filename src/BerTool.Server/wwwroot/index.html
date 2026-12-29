@@ -6,9 +6,10 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#e30613">
     <title>BerTool Güvenlik Konsolu</title>
-    <script src="/theme.js?v=1.6.0"></script>
-    <link rel="stylesheet" href="/styles.css?v=1.6.0">
-    <script src="/app.js?v=1.6.0" defer></script>
+    <script src="/theme.js?v=1.7.0"></script>
+    <link rel="stylesheet" href="/styles.css?v=1.7.0">
+    <script src="/app.js?v=1.7.0" defer></script>
+    <script src="/policy.js?v=1.7.0" defer></script>
 </head>
 <body>
     <div id="login-view" class="auth-shell hidden">
@@ -86,6 +87,10 @@
                     <span class="nav-icon" aria-hidden="true">▣</span>
                     <span>Ürün Tanımları</span>
                 </button>
+                <button class="nav-item" type="button" data-view-link="policy">
+                    <span class="nav-icon" aria-hidden="true">◈</span>
+                    <span>Güvenlik Politikası</span>
+                </button>
                 <button class="nav-item" type="button" data-view-link="settings">
                     <span class="nav-icon" aria-hidden="true">⚙</span>
                     <span>Sunucu Ayarları</span>
@@ -121,7 +126,7 @@
                         <button class="summary-card summary-healthy" type="button" data-status-filter="healthy">
                             <span class="summary-label">Sağlıklı</span>
                             <strong id="summary-healthy">-</strong>
-                            <span class="summary-hint">Tüm kontroller başarılı</span>
+                            <span class="summary-hint">Risk nedeni yok</span>
                         </button>
                         <button class="summary-card summary-risky" type="button" data-status-filter="risky">
                             <span class="summary-label">Riskli</span>
@@ -140,6 +145,7 @@
                             <div class="status-tabs" role="tablist" aria-label="Durum filtresi">
                                 <button class="status-tab active" type="button" data-status-filter="all">Tümü</button>
                                 <button class="status-tab" type="button" data-status-filter="risky">Riskli</button>
+                                <button class="status-tab" type="button" data-status-filter="warning">Uyarılı<span id="warning-count"></span></button>
                                 <button class="status-tab" type="button" data-status-filter="healthy">Sağlıklı</button>
                                 <button class="status-tab" type="button" data-status-filter="offline">Çevrimdışı</button>
                             </div>
@@ -214,7 +220,7 @@
                         <div>
                             <p class="eyebrow">Yapılandırma</p>
                             <h1>Ürün Tanımları</h1>
-                            <p class="page-lead">Hangi ürünün hangi Windows servislerine baktığını yönetin. Değişiklikler sunucuda anında yeniden hesaplanır.</p>
+                            <p class="page-lead">Hangi servisin çalışması, hangisinin bulunmaması gerektiğini ve karşılanmadığında makinenin riskli mi yoksa yalnızca uyarılı mı sayılacağını belirleyin.</p>
                         </div>
                         <button id="add-product-button" class="btn btn-primary" type="button">+ Yeni ürün</button>
                     </div>
@@ -230,8 +236,9 @@
                                 <thead>
                                     <tr>
                                         <th>Ürün</th>
-                                        <th>Beklenen servisler</th>
-                                        <th>Eşleşme</th>
+                                        <th>Servisler</th>
+                                        <th>Kural</th>
+                                        <th>Karşılanmazsa</th>
                                         <th>Durum</th>
                                         <th>Sıra</th>
                                         <th>Güncellendi</th>
@@ -239,6 +246,88 @@
                                     </tr>
                                 </thead>
                                 <tbody id="product-table-body">
+                                    <tr><td colspan="8" class="empty-state">Yükleniyor...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="view-policy" class="view hidden">
+                    <div class="page-head">
+                        <div>
+                            <p class="eyebrow">Kurallar</p>
+                            <h1>Güvenlik Politikası</h1>
+                            <p class="page-lead">Bir makinenin ne zaman riskli, ne zaman yalnızca uyarılı sayılacağını buradan yönetin. Değişiklikler son raporlara hemen uygulanır, ajanlara en geç 45 saniye içinde ulaşır.</p>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h2>BitLocker Kuralları</h2>
+                                <p class="muted small">Bütün makineler için geçerlidir. Tek tek makineler için aşağıdan istisna ekleyin.</p>
+                            </div>
+                        </div>
+                        <form id="policy-form" class="stack panel-form" novalidate>
+                            <label class="switch switch-standalone">
+                                <input id="policy-bitlocker-enabled" type="checkbox">
+                                <span class="switch-track" aria-hidden="true"></span>
+                                <span>BitLocker kontrol edilsin</span>
+                            </label>
+                            <fieldset id="policy-bitlocker-rules" class="policy-grid">
+                                <div class="stack">
+                                    <fieldset class="check-group">
+                                        <legend>Kabul edilen şifreleme yöntemleri</legend>
+                                        <div id="policy-methods" class="check-list"></div>
+                                    </fieldset>
+                                    <label class="switch switch-standalone">
+                                        <input id="policy-system-drive-only" type="checkbox">
+                                        <span class="switch-track" aria-hidden="true"></span>
+                                        <span>Yalnızca Windows sürücüsünü kontrol et</span>
+                                    </label>
+                                    <label class="field">
+                                        <span>Muaf bilgisayar modelleri</span>
+                                        <textarea id="policy-exempt-models" rows="3" placeholder="VMware" spellcheck="false"></textarea>
+                                        <small>Her satıra bir ifade. Model adında bu ifade geçen cihazlarda BitLocker değerlendirilmez.</small>
+                                    </label>
+                                </div>
+                                <div>
+                                    <p class="group-title">Hangi durumda ne olsun?</p>
+                                    <div id="policy-severities" class="severity-list"></div>
+                                </div>
+                            </fieldset>
+                            <div id="policy-preview" class="preview-box hidden" role="status"></div>
+                            <p id="policy-form-error" class="form-error hidden" role="alert"></p>
+                            <div class="form-actions">
+                                <button id="policy-preview-button" class="btn btn-secondary" type="button">Etkiyi önizle</button>
+                                <button id="policy-save" class="btn btn-primary" type="submit">Kuralları kaydet</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h2>İstisnalar</h2>
+                                <p class="muted small">Belirli makinelerde bir kontrolü kapatır veya uyarıya düşürür. Tek bir makine için makine ayrıntısındaki "İstisna ekle" düğmesini kullanabilirsiniz.</p>
+                            </div>
+                            <button id="add-exception-button" class="btn btn-primary btn-sm" type="button">+ Yeni istisna</button>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Kapsam</th>
+                                        <th>Kontroller</th>
+                                        <th>Etki</th>
+                                        <th>Gerekçe</th>
+                                        <th>Bitiş</th>
+                                        <th>Eşleşen makine</th>
+                                        <th class="align-right">İşlem</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="exception-table-body">
                                     <tr><td colspan="7" class="empty-state">Yükleniyor...</td></tr>
                                 </tbody>
                             </table>
@@ -253,6 +342,14 @@
                             <h1>Ayarlar ve Ajan Bağlantısı</h1>
                             <p class="page-lead">Raporlama sıklığını, çevrimdışı eşiğini ve ajan kimlik bilgilerini yönetin.</p>
                         </div>
+                    </div>
+
+                    <div id="bootstrap-panel" class="notice hidden" role="status">
+                        <div>
+                            <strong>İlk kurulum bilgileri hâlâ sunucuda düz metin duruyor</strong>
+                            <p><code>bootstrap-credentials.txt</code> dosyası ilk yönetici şifresini ve ajan API anahtarını içerir. Bilgileri kaydettiyseniz dosyayı silin.</p>
+                        </div>
+                        <button id="delete-bootstrap-button" class="btn btn-secondary btn-sm" type="button">Dosyayı sil</button>
                     </div>
 
                     <div class="settings-grid">
@@ -364,7 +461,7 @@
                             <p id="ad-config-error" class="form-error hidden" role="alert"></p>
                             <div id="ad-warning-list" class="warning-list hidden"></div>
                             <p id="ad-test-result" class="muted small hidden" role="status"></p>
-                            <p class="panel-text">Hizmet hesabı parolası istemciye hiçbir zaman geri gönderilmez; sunucuda Data Protection ile şifrelenmiş olarak saklanır. Boş parola alanı kayıtlı parolayı korur. Sertifika doğrulamasını devre dışı bırakma ve şifresiz LDAP yalnızca <code>appsettings.json</code> üzerinden açılabilir.</p>
+                            <p class="panel-text">Hizmet hesabı parolası istemciye hiçbir zaman geri gönderilmez; sunucuda Data Protection ile şifrelenmiş olarak saklanır. Boş parola alanı kayıtlı parolayı korur; sunucu, port, şifreleme veya hizmet hesabı değişirse parola yeniden girilmelidir. Sertifika doğrulamasını devre dışı bırakma ve şifresiz LDAP yalnızca <code>appsettings.json</code> üzerinden açılabilir.</p>
                         </div>
 
                         <div class="panel">
