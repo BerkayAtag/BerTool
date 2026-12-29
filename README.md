@@ -223,7 +223,7 @@ docs/
   screenshots/        Güncel konsol ekran görüntüleri
   assets/             Logo ve kurulum görselleri
 .github/workflows/
-  validate.yml        Derleme, test, setup üretimi ve Windows kurulum testi
+  validate.yml        Derleme, test, setup üretimi, Windows kurulum testi ve main'de taslak release
 Installer/
   BerToolSetup.iss
   BerToolServerSetup.iss
