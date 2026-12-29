@@ -705,9 +705,16 @@ def product_body(product, **changes):
 
 
 def check_agent_agrees(r, agent, detail, label):
-    """Ajanın kendi hesapladığı risk nedenleri konsoldakiyle aynı olmalıdır."""
+    """Ajanın kendi hesapladığı risk nedenleri konsoldakiyle aynı olmalıdır.
+
+    Tray, servis sorununu ürün adlarını saymadan tek cümleyle yazar; konsol
+    ürünleri sıralar. Yalnızca bu metin farkı eşitlenir.
+    """
+    def normalize(reasons):
+        return sorted('servis sorunu' if text.startswith(('Servis sorunu:', 'Servis kontrollerinden')) else text for text in reasons)
+
     if agent.live:
-        own, console = sorted(detail['latestReport']['riskReasons']), sorted(detail['summary']['riskReasons'])
+        own, console = normalize(detail['latestReport']['riskReasons']), normalize(detail['summary']['riskReasons'])
         r.check(f'{label}: ajandaki sonuç konsoldakiyle aynı', own == console, (own, console))
 
 
@@ -765,6 +772,23 @@ def uc18(r, env, agent):
 
 
 def uc19(r, env, agent):
+    # Diğer ürünler pasifken makinedeki tek servis sonucu denenen kuraldan gelir;
+    # aksi halde ajanın kuralı gerçekten uygulayıp uygulamadığı anlaşılmazdı.
+    admin = env.admin_client()
+    others = [p for p in admin.call('GET', '/api/admin/products')[1] if p['enabled']]
+
+    def enable_others(enabled):
+        for item in others:
+            admin.call('PUT', f'/api/admin/products/{item["id"]}', product_body(item, enabled=enabled))
+
+    enable_others(False)
+    try:
+        check_product_rules(r, env, agent)
+    finally:
+        change_and_reflect(r, env, agent, 'ürünleri geri yükleme', lambda: enable_others(True), env.args.timeout)
+
+
+def check_product_rules(r, env, agent):
     admin = env.admin_client()
     timeout = env.args.timeout
     st, product = admin.call('POST', '/api/admin/products', {
@@ -787,7 +811,13 @@ def uc19(r, env, agent):
                                       lambda: admin.call('PUT', path, product_body(product, severity='risk')), timeout)
     r.check('makine riskli ve neden ürünü içeriyor',
             detail['summary']['status'] == 'risky' and any('E2E Yasaklı Servis' in text for text in detail['summary']['riskReasons']), detail['summary'])
-    check_agent_agrees(r, agent, detail, 'yasaklı servis')
+    check_agent_agrees(r, agent, detail, 'yasaklı servis çalışıyor')
+
+    _, detail, _ = change_and_reflect(r, env, agent, 'yasaklı servisi makinede olmayan bir adla değiştirme', lambda: admin.call(
+        'PUT', path, product_body(product, severity='risk', serviceNames=[MISSING_SERVICE])), timeout)
+    r.check('yasaklı servis yoksa servis kaynaklı risk nedeni yok',
+            not any(text.startswith('Servis') for text in detail['summary']['riskReasons']), detail['summary']['riskReasons'])
+    check_agent_agrees(r, agent, detail, 'yasaklı servis yok')
 
     for expectation, service, level in (('notRunning', RUNNING_SERVICE, 'risk'), ('notRunning', MISSING_SERVICE, 'ok'),
                                         ('installed', RUNNING_SERVICE, 'ok'), ('installed', MISSING_SERVICE, 'risk'),
@@ -805,7 +835,7 @@ def uc19(r, env, agent):
     st, config = env.agent_config(machine_id=agent.machine_id)
     r.check('yeni ajan kuralı alır', any(p['id'] == pid and p['expectation'] == 'notInstalled' for p in config['products']), config)
 
-    change_and_reflect(r, env, agent, 'ürünü silme', lambda: admin.call('DELETE', path), timeout)
+    admin.call('DELETE', path)
 
 
 def uc20(r, env, agent):
