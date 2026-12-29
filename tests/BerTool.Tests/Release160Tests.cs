@@ -97,7 +97,7 @@ public sealed class Release160Tests : IDisposable
     [Fact]
     public void BitLocker_RiskNedenleriAciklayicidir()
     {
-        var reasons = BitLockerRules.EvaluateRiskReasons(new List<BitLockerVolumeDto>
+        var reasons = EvaluateWithDefaultPolicy(new List<BitLockerVolumeDto>
         {
             new() { DriveLetter = "C:", EncryptionMethod = "XTS-AES-256", ProtectionOn = false, ConversionStatus = "FullyEncrypted" },
             new() { DriveLetter = "D:", EncryptionMethod = "XTS-AES-256", ProtectionOn = true, ConversionStatus = "EncryptionInProgress" }
@@ -105,23 +105,32 @@ public sealed class Release160Tests : IDisposable
 
         Assert.Contains(reasons, reason => reason.StartsWith(BitLockerRules.ProtectionOffReasonPrefix) && reason.Contains("C:"));
         Assert.Contains(reasons, reason => reason.StartsWith(BitLockerRules.ConversionReasonPrefix) && reason.Contains("D:"));
-        Assert.DoesNotContain(BitLockerRules.WeakMethodReason, reasons);
+        Assert.DoesNotContain(reasons, reason => reason.StartsWith(BitLockerRules.WeakMethodReasonPrefix));
     }
 
     [Fact]
     public void BitLocker_OkunamayanDiskSifresizDiyeRaporlanmaz()
     {
-        var unreadable = BitLockerRules.EvaluateRiskReasons(new List<BitLockerVolumeDto>
+        var unreadable = EvaluateWithDefaultPolicy(new List<BitLockerVolumeDto>
         {
             new() { DriveLetter = "C:", EncryptionMethod = "Unknown" }
         });
         Assert.Equal(new[] { BitLockerRules.UnreadableReason }, unreadable);
 
-        var unencrypted = BitLockerRules.EvaluateRiskReasons(new List<BitLockerVolumeDto>
+        var unencrypted = EvaluateWithDefaultPolicy(new List<BitLockerVolumeDto>
         {
             new() { DriveLetter = "C:", EncryptionMethod = "N/A" }
         });
-        Assert.Equal(new[] { BitLockerRules.WeakMethodReason }, unencrypted);
+        Assert.Equal(new[] { $"{BitLockerRules.UnencryptedReasonPrefix} C:" }, unencrypted);
+    }
+
+    private static List<string> EvaluateWithDefaultPolicy(List<BitLockerVolumeDto> volumes)
+    {
+        var riskReasons = new List<string>();
+        var warnings = new List<string>();
+        BitLockerRules.Evaluate(volumes, new BitLockerPolicyDto(), riskReasons, warnings);
+        Assert.Empty(warnings);
+        return riskReasons;
     }
 
     [Fact]
@@ -359,7 +368,7 @@ public sealed class Release160Tests : IDisposable
     }
 
     [Fact]
-    public void AdOturumu_150ParmakIziGuncellemeSonrasiGecerliKalir()
+    public void AdOturumu_YalnizcaGuncelParmakIziyleGecerlidir()
     {
         var options = new AdOptions
         {
@@ -374,7 +383,6 @@ public sealed class Release160Tests : IDisposable
             options,
             NullLogger<BerTool.Server.Security.AdAuthenticationService>.Instance);
 
-        Assert.True(service.IsSessionAllowed("ad", options.CreateLegacyFingerprint()));
         Assert.True(service.IsSessionAllowed("ad", options.CreateFingerprint()));
         Assert.False(service.IsSessionAllowed("ad", "0000000000000000"));
     }

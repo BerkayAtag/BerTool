@@ -65,17 +65,67 @@ public sealed class AdSettingsPersistenceTests : IDisposable
         await store.InitializeAsync();
         await store.UpdateAdSettingsAsync(CreateRequest());
 
+        // Bağlantı hedefi aynı kaldığı sürece parola yeniden istenmez.
         var request = CreateRequest();
-        request.Host = "dc02.ornek.local";
+        request.Host = "DC01.ornek.local";
+        request.TimeoutSeconds = 25;
+        request.AdminGroup = "Yeni Grup";
         request.BindPassword = string.Empty;
 
         await store.UpdateAdSettingsAsync(request);
 
-        Assert.Equal("dc02.ornek.local", store.GetAdOptions().Host);
+        Assert.Equal("Yeni Grup", store.GetAdOptions().AdminGroup);
         Assert.Equal(BindPassword, store.GetAdOptions().BindPassword);
 
         var json = await File.ReadAllTextAsync(Path.Combine(_dataDirectory, "server.json"));
         Assert.DoesNotContain(BindPassword, json);
+    }
+
+    [Theory]
+    [InlineData("host")]
+    [InlineData("port")]
+    [InlineData("starttls")]
+    [InlineData("binddn")]
+    public async Task BaglantiHedefiDegisince_KayitliParolaYeniHedefeGonderilmez(string change)
+    {
+        var store = CreateStore();
+        await store.InitializeAsync();
+        await store.UpdateAdSettingsAsync(CreateRequest());
+
+        var request = CreateRequest();
+        request.BindPassword = string.Empty;
+        switch (change)
+        {
+            case "host":
+                request.Host = "saldirgan.ornek.local";
+                break;
+            case "port":
+                request.Port = 1636;
+                break;
+            case "starttls":
+                request.UseSsl = false;
+                request.UseStartTls = true;
+                break;
+            default:
+                request.BindDn = "CN=baska,DC=ornek,DC=local";
+                break;
+        }
+
+        // Bağlantı testi taslağı: kayıtlı parola taslakta hiç bulunmaz.
+        var draft = store.CreateAdDraft(request, out var passwordRequired);
+        Assert.True(passwordRequired);
+        Assert.Empty(draft.BindPassword);
+
+        await Assert.ThrowsAsync<StoreValidationException>(() => store.UpdateAdSettingsAsync(request));
+        Assert.Equal("dc01.ornek.local", store.GetAdOptions().Host);
+        Assert.Equal(BindPassword, store.GetAdOptions().BindPassword);
+
+        // Parola yeniden girilirse değişiklik kabul edilir.
+        request.BindPassword = "yeni-parola-456";
+        store.CreateAdDraft(request, out passwordRequired);
+        Assert.False(passwordRequired);
+        await store.UpdateAdSettingsAsync(request);
+        Assert.Equal("yeni-parola-456", store.GetAdOptions().BindPassword);
     }
 
     [Fact]

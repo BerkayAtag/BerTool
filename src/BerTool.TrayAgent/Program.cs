@@ -124,7 +124,7 @@ internal static class Program
                 return 2;
             }
 
-            using var apiClient = new AgentApiClient(settingsProvider.Settings);
+            using var apiClient = new AgentApiClient(settingsProvider.Settings, MachineIdentityProvider.GetMachineId());
             var configurationProvider = new AgentConfigurationProvider(apiClient, settingsProvider.Settings);
             configurationProvider
                 .EnsureFreshAsync(force: true, CancellationToken.None)

@@ -125,7 +125,20 @@ internal sealed class LoginThrottle
         if (_entries.Count > MaxTrackedEntries)
         {
             // Olağan dışı yoğunlukta belleğin sınırsız büyümesini engelle.
-            _entries.Clear();
+            // Eskiden liste tümüyle siliniyordu; çok sayıda uydurma kullanıcı
+            // adı deneyen biri kendi kilidini de böyle kaldırabiliyordu. Önce
+            // kilitli olmayan ve IP sayacı olmayan en eski kayıtlar atılır.
+            var excess = _entries
+                .OrderBy(pair => pair.Value.BlockedUntilUtc > now)
+                .ThenBy(pair => !pair.Key.Contains("|user:", StringComparison.Ordinal))
+                .ThenBy(pair => pair.Value.WindowStartedUtc)
+                .Take(_entries.Count - MaxTrackedEntries * 3 / 4)
+                .Select(pair => pair.Key)
+                .ToList();
+            foreach (var key in excess)
+            {
+                _entries.Remove(key);
+            }
         }
     }
 

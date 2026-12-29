@@ -1,6 +1,9 @@
+using BerTool.Shared.Contracts;
+using System.Text.Json.Serialization;
+
 namespace BerTool.TrayAgent.Models;
 
-internal sealed class BitLockerVolumeInfo
+internal sealed record BitLockerVolumeInfo
 {
     public string DriveLetter { get; init; } = "N/A";
     public string EncryptionMethod { get; init; } = "Unknown";
@@ -11,6 +14,17 @@ internal sealed class BitLockerVolumeInfo
     /// <summary>FullyEncrypted, EncryptionInProgress, ... Boş: okunamadı.</summary>
     public string ConversionStatus { get; init; } = string.Empty;
 
-    public bool IsHealthy { get; init; }
-    public string StatusIcon => IsHealthy ? "✔" : "✖";
+    /// <summary>Windows'un kurulu olduğu sürücü mü.</summary>
+    [JsonIgnore]
+    public bool IsSystemDrive { get; init; }
+
+    /// <summary>Politikaya göre sonuç; ölçüm sonrası hesaplanır, önbelleğe yazılmaz.</summary>
+    [JsonIgnore]
+    public CheckLevel Level { get; init; } = CheckLevel.Risk;
+
+    [JsonIgnore]
+    public bool IsHealthy => Level is CheckLevel.Ok or CheckLevel.Ignored;
+
+    [JsonIgnore]
+    public string StatusIcon => CheckLevelStyle.GetIcon(Level);
 }

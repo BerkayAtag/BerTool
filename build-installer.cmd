@@ -10,12 +10,12 @@ if /I "%~1"=="-server" set "WITH_SERVER=1"
 echo [1/5] Gereksinimler kontrol ediliyor...
 where dotnet >nul 2>&1
 if errorlevel 1 (
-  echo HATA: dotnet bulunamadi. .NET 8 SDK kurulu olmali.
+  echo HATA: dotnet bulunamadi. .NET 10 SDK kurulu olmali.
   exit /b 1
 )
 
 set "PROJECT=src\BerTool.TrayAgent\BerTool.TrayAgent.csproj"
-set "PUBLISH_DIR=src\BerTool.TrayAgent\bin\Release\net8.0-windows\win-x64\publish"
+set "PUBLISH_DIR=src\BerTool.TrayAgent\bin\Release\net10.0-windows\win-x64\publish"
 set "SERVER_PROJECT=src\BerTool.Server\BerTool.Server.csproj"
 set "SERVER_PUBLISH_DIR=artifacts\BerTool.Server"
 set "ICON_GENERATOR_PROJECT=tools\BerTool.IconGenerator\BerTool.IconGenerator.csproj"

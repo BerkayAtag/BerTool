@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 
 namespace BerTool.Server.Storage;
 
-internal sealed class ServerStore
+internal sealed partial class ServerStore
 {
     private const int MaxHistoryReplacementSeconds = 10;
     private const int MaxMachines = 10_000;
@@ -197,16 +197,25 @@ internal sealed class ServerStore
 
     /// <summary>
     /// Konsoldaki form değerlerinden kaydetmeden bir AD taslağı üretir.
-    /// Boş parola alanı mevcut kayıtlı parolayı korur.
+    /// Boş parola alanı mevcut kayıtlı parolayı korur; ancak parola yalnızca
+    /// kaydedildiği sunucu ve hizmet hesabı için kullanılır.
     /// </summary>
-    public AdOptions CreateAdDraft(AdSettingsUpdateRequest request)
+    /// <param name="passwordRequired">
+    /// Sunucu, port, şifreleme veya hizmet hesabı değişti ve yeni parola
+    /// girilmedi. Taslakta kayıtlı parola yoktur.
+    /// </param>
+    public AdOptions CreateAdDraft(AdSettingsUpdateRequest request, out bool passwordRequired)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var draft = _adOptions.Clone();
-        ApplyAdRequest(draft, request);
+        ApplyAdRequest(draft, request, out passwordRequired);
         return draft;
     }
+
+    public const string AdPasswordRequiredMessage =
+        "Sunucu, port, şifreleme veya hizmet hesabı değişti. Kayıtlı parola yeni hedefe gönderilmez; " +
+        "hizmet hesabı parolasını yeniden girin.";
 
     public async Task<AdOptions> UpdateAdSettingsAsync(
         AdSettingsUpdateRequest request,
@@ -227,7 +236,12 @@ internal sealed class ServerStore
                 "Şifresiz LDAP yalnızca appsettings.json üzerinden yapılandırılabilir.");
         }
 
-        var candidate = CreateAdDraft(request);
+        var candidate = CreateAdDraft(request, out var passwordRequired);
+        if (request.Enabled && passwordRequired)
+        {
+            throw new StoreValidationException(AdPasswordRequiredMessage);
+        }
+
         var validationError = candidate.Validate();
         if (validationError is not null)
         {
@@ -276,30 +290,6 @@ internal sealed class ServerStore
         }
     }
 
-    public async Task<AgentConfigurationDto> GetAgentConfigurationAsync(CancellationToken cancellationToken = default)
-    {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return new AgentConfigurationDto
-            {
-                ConfigVersion = _data.ConfigVersion,
-                ReportIntervalSeconds = _data.ReportIntervalSeconds,
-                OfflineThresholdMinutes = _data.OfflineThresholdMinutes,
-                Products = _data.Products
-                    .Where(product => product.Enabled)
-                    .OrderBy(product => product.SortOrder)
-                    .ThenBy(product => product.DisplayName, StringComparer.CurrentCulture)
-                    .Select(CloneProduct)
-                    .ToList()
-            };
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
     /// <param name="apiKey">
     /// Verilirse anahtar eşleşmesi kilit altında, kaydedilmeden hemen önce
     /// yeniden hesaplanır. Ön kontrolden sonra anahtar yenilenip eski anahtar
@@ -335,11 +325,10 @@ internal sealed class ServerStore
             var machineId = report.MachineId.ToLowerInvariant();
 
             report.MachineId = machineId;
-            report.ServiceStatuses = ProductHealthEvaluator.EvaluateAll(_data.Products, report.Services);
 
-            var (isHealthy, riskReasons) = EvaluateRisk(report, report.ServiceStatuses);
-            report.IsHealthy = isHealthy;
-            report.RiskReasons = riskReasons;
+            var evaluation = PolicyEngine.Evaluate(report, _data.Products, _data.Policy, now);
+            var isHealthy = evaluation.IsHealthy;
+            var riskReasons = evaluation.RiskReasons;
 
             if (report.CollectedAtUtc == default)
             {
@@ -357,25 +346,24 @@ internal sealed class ServerStore
                     "Sunucu makine kayıt sınırına ulaştı. Yeni makine raporları kabul edilemiyor.");
             }
 
-            _machines.TryGetValue(machineId, out var record);
-            var isNewMachine = record is null;
-            record ??= new StoredMachine
+            _machines.TryGetValue(machineId, out var previous);
+            var isNewMachine = previous is null;
+
+            // Bellekteki kayıt yerine kopyası güncellenir ve ancak diske
+            // yazıldıktan sonra geçerli olur. Eskiden disk doluyken ajan hata
+            // alıyor ama konsol raporu alınmış gibi gösteriyordu.
+            var record = new StoredMachine
             {
                 MachineId = machineId,
-                FirstSeenUtc = now
+                FirstSeenUtc = previous?.FirstSeenUtc ?? now,
+                LastSeenUtc = now,
+                LatestReport = report,
+                UsesPreviousApiKey = keyMatch == AgentKeyMatch.Previous,
+                History = (previous?.History ?? new List<MachineHistoryEntryDto>())
+                    .Where(item => item is not null)
+                    .ToList()
             };
-
-            record.LatestReport = report;
-            record.Evaluation = new MachineEvaluation(
-                report,
-                _data.Products,
-                report.ServiceStatuses,
-                isHealthy,
-                riskReasons);
-            record.LastSeenUtc = now;
-            record.UsesPreviousApiKey = keyMatch == AgentKeyMatch.Previous;
-            record.History ??= new List<MachineHistoryEntryDto>();
-            record.History.RemoveAll(item => item is null);
+            ApplyEvaluation(record, evaluation);
 
             var historyEntry = new MachineHistoryEntryDto
             {
@@ -447,6 +435,7 @@ internal sealed class ServerStore
                 Healthy = summaries.Count(item => item.Status == "healthy"),
                 Risky = summaries.Count(item => item.Status == "risky"),
                 Offline = summaries.Count(item => item.Status == "offline"),
+                Warning = summaries.Count(HasActiveWarning),
                 OutdatedConfiguration = summaries.Count(item => !item.IsConfigCurrent)
             };
 
@@ -517,6 +506,11 @@ internal sealed class ServerStore
         return summaries;
     }
 
+    private static bool HasActiveWarning(MachineSummaryDto item)
+    {
+        return !item.IsOffline && item.Warnings.Count > 0;
+    }
+
     private static List<MachineSummaryDto> FilterAndOrder(
         List<MachineSummaryDto> summaries,
         string? status,
@@ -526,7 +520,11 @@ internal sealed class ServerStore
     {
         IEnumerable<MachineSummaryDto> query = summaries;
 
-        if (!string.IsNullOrWhiteSpace(status) &&
+        if (string.Equals(status, "warning", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(HasActiveWarning);
+        }
+        else if (!string.IsNullOrWhiteSpace(status) &&
             !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase))
         {
             query = query.Where(item => string.Equals(item.Status, status, StringComparison.OrdinalIgnoreCase));
@@ -586,11 +584,15 @@ internal sealed class ServerStore
                 return null;
             }
 
-            var summary = BuildSummary(record, DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            var summary = BuildSummary(record, now);
+            var evaluation = GetEvaluation(record, now);
             return new MachineDetailDto
             {
                 Summary = summary,
                 LatestReport = record.LatestReport,
+                BitLocker = evaluation.BitLocker,
+                Exceptions = evaluation.Exceptions,
                 History = record.History
                     .OrderByDescending(item => item.ReceivedAtUtc)
                     .Take(_data.HistoryLimit)
@@ -676,6 +678,8 @@ internal sealed class ServerStore
                 DisplayName = normalized.DisplayName,
                 ServiceNames = normalized.ServiceNames,
                 MatchMode = normalized.MatchMode,
+                Expectation = normalized.Expectation ?? ServiceExpectation.Running,
+                Severity = normalized.Severity ?? CheckSeverity.Risk,
                 Enabled = normalized.Enabled,
                 SortOrder = normalized.SortOrder > 0
                     ? normalized.SortOrder
@@ -724,9 +728,13 @@ internal sealed class ServerStore
 
             EnsureUniqueProductName(normalized.DisplayName, existing.Id);
 
+            var expectation = normalized.Expectation ?? existing.Expectation;
+            var severity = normalized.Severity ?? existing.Severity;
             var unchanged =
                 string.Equals(existing.DisplayName, normalized.DisplayName, StringComparison.Ordinal) &&
                 existing.MatchMode == normalized.MatchMode &&
+                existing.Expectation == expectation &&
+                existing.Severity == severity &&
                 existing.Enabled == normalized.Enabled &&
                 existing.SortOrder == normalized.SortOrder &&
                 existing.ServiceNames.SequenceEqual(normalized.ServiceNames, StringComparer.Ordinal);
@@ -743,6 +751,8 @@ internal sealed class ServerStore
             updated.DisplayName = normalized.DisplayName;
             updated.ServiceNames = normalized.ServiceNames;
             updated.MatchMode = normalized.MatchMode;
+            updated.Expectation = expectation;
+            updated.Severity = severity;
             updated.Enabled = normalized.Enabled;
             updated.SortOrder = normalized.SortOrder;
             updated.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -783,10 +793,15 @@ internal sealed class ServerStore
                 ?? throw new StoreNotFoundException("Ürün tanımı bulunamadı.");
 
             var previousProducts = _data.Products;
+            var previousPolicy = _data.Policy;
             var previousVersion = _data.ConfigVersion;
             _data.Products = previousProducts
                 .Where(product => !string.Equals(product.Id, existing.Id, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+
+            // Ürün kimliği addan üretilir; aynı adla yeniden eklenen ürüne eski
+            // istisnalar kendiliğinden uygulanmasın.
+            _data.Policy = RemoveProductFromExceptions(previousPolicy, existing.Id);
             _data.ConfigVersion++;
             _data.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
@@ -797,6 +812,7 @@ internal sealed class ServerStore
             catch
             {
                 _data.Products = previousProducts;
+                _data.Policy = previousPolicy;
                 _data.ConfigVersion = previousVersion;
                 throw;
             }
@@ -925,7 +941,7 @@ internal sealed class ServerStore
         {
             if (!PasswordHasher.Verify(currentPassword, _data.AdminPassword))
             {
-                throw new StoreValidationException("Mevcut yönetici şifresi doğru değil.");
+                throw new StoreUnauthorizedException("Mevcut yönetici şifresi doğru değil.");
             }
 
             if (PasswordHasher.Verify(newPassword, _data.AdminPassword))
@@ -1095,8 +1111,14 @@ internal sealed class ServerStore
             return false;
         }
 
-        return string.Equals(username.Trim(), _data.AdminUsername, StringComparison.OrdinalIgnoreCase) &&
-            PasswordHasher.Verify(password, _data.AdminPassword);
+        // Şifre, kullanıcı adı yanlışken de hesaplanır. Aksi halde yanıt süresi
+        // kullanıcı adının doğru olup olmadığını ele veriyordu.
+        var usernameMatches = string.Equals(
+            username.Trim(),
+            _data.AdminUsername,
+            StringComparison.OrdinalIgnoreCase);
+        var passwordMatches = PasswordHasher.Verify(password, _data.AdminPassword);
+        return usernameMatches && passwordMatches;
     }
 
     public int GetSessionVersion()
@@ -1253,8 +1275,17 @@ internal sealed class ServerStore
         };
     }
 
-    private static void ApplyAdRequest(AdOptions target, AdSettingsUpdateRequest request)
+    private static void ApplyAdRequest(
+        AdOptions target,
+        AdSettingsUpdateRequest request,
+        out bool passwordRequired)
     {
+        var previousHost = target.Host;
+        var previousPort = target.EffectivePort;
+        var previousSsl = target.UseSsl;
+        var previousStartTls = target.UseStartTls;
+        var previousBindDn = target.BindDn;
+
         target.Enabled = request.Enabled;
         target.Host = (request.Host ?? string.Empty).Trim();
         target.Port = request.Port;
@@ -1263,10 +1294,26 @@ internal sealed class ServerStore
         target.BaseDn = (request.BaseDn ?? string.Empty).Trim();
         target.BindDn = (request.BindDn ?? string.Empty).Trim();
 
-        // Boş parola, mevcut kayıtlı parolanın korunması anlamına gelir.
+        // Boş parola, mevcut kayıtlı parolanın korunması anlamına gelir. Hedef
+        // değiştiyse korunmaz: konsola erişen biri adresi kendi sunucusuyla
+        // değiştirip "Bağlantıyı test et" diyerek, ekranda hiç gösterilmeyen
+        // hizmet hesabı parolasını kendi sunucusuna gönderttirebiliyordu.
+        var targetChanged =
+            !string.Equals(previousHost?.Trim(), target.Host, StringComparison.OrdinalIgnoreCase) ||
+            previousPort != target.EffectivePort ||
+            previousSsl != target.UseSsl ||
+            previousStartTls != target.UseStartTls ||
+            !string.Equals(previousBindDn?.Trim(), target.BindDn, StringComparison.OrdinalIgnoreCase);
+
+        passwordRequired = false;
         if (!string.IsNullOrEmpty(request.BindPassword))
         {
             target.BindPassword = request.BindPassword;
+        }
+        else if (targetChanged && !string.IsNullOrEmpty(target.BindPassword))
+        {
+            target.BindPassword = string.Empty;
+            passwordRequired = true;
         }
 
         target.AdminGroup = (request.AdminGroup ?? string.Empty).Trim();
@@ -1353,7 +1400,7 @@ internal sealed class ServerStore
 
         if (generatedItems.Count > 0)
         {
-            var bootstrapPath = Path.Combine(_dataDirectory, "bootstrap-credentials.txt");
+            var bootstrapPath = BootstrapCredentialsPath;
             var builder = new StringBuilder()
                 .AppendLine("BerTool Sunucu - İlk Kurulum Bilgileri")
                 .AppendLine($"Oluşturulma: {DateTimeOffset.Now:dd.MM.yyyy HH:mm:ss}")
@@ -1367,11 +1414,26 @@ internal sealed class ServerStore
             builder.AppendLine()
                 .AppendLine("Bu dosyayı güvenli bir yere kopyalayıp sunucudan silin.");
 
-            await File.WriteAllTextAsync(
+            // Linux'ta dosyayı yalnızca sunucuyu çalıştıran hesap okuyabilir.
+            // Windows'ta veri klasörü kullanıcı profilinin izinlerini devralır.
+            var fileOptions = new FileStreamOptions
+            {
+                Mode = FileMode.Create,
+                Access = FileAccess.Write,
+                Options = FileOptions.Asynchronous
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                fileOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            await using (var writer = new StreamWriter(
                 bootstrapPath,
-                builder.ToString(),
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                cancellationToken).ConfigureAwait(false);
+                fileOptions))
+            {
+                await writer.WriteAsync(builder, cancellationToken).ConfigureAwait(false);
+            }
 
             _logger.LogWarning(
                 "İlk kurulum kimlik bilgileri oluşturuldu. Dosya: {BootstrapPath}. İçeriği güvenli bir yere taşıyıp dosyayı silin.",
@@ -1405,6 +1467,9 @@ internal sealed class ServerStore
         data.PreviousAgentApiKeys = (data.PreviousAgentApiKeys ?? new List<StoredPreviousAgentKey>())
             .Where(previous => previous is not null && !string.IsNullOrWhiteSpace(previous.Hash))
             .ToList();
+        data.RevokedSessions = (data.RevokedSessions ?? new List<StoredRevokedSession>())
+            .Where(session => session is not null && !string.IsNullOrWhiteSpace(session.Id))
+            .ToList();
         data.ReportIntervalSeconds = Math.Clamp(data.ReportIntervalSeconds, 30, 86_400);
         data.OfflineThresholdMinutes = Math.Clamp(data.OfflineThresholdMinutes, 1, MaxOfflineThresholdMinutes);
         data.HistoryLimit = Math.Clamp(data.HistoryLimit, 5, 500);
@@ -1429,6 +1494,7 @@ internal sealed class ServerStore
 
         var seenProductIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         data.Products.RemoveAll(product => !seenProductIds.Add(product.Id));
+        data.Policy = NormalizeLoadedPolicy(data.Policy);
     }
 
     private async Task LoadMachinesAsync(CancellationToken cancellationToken)
@@ -1742,29 +1808,8 @@ internal sealed class ServerStore
     private MachineSummaryDto BuildSummary(StoredMachine record, DateTimeOffset now)
     {
         var report = record.LatestReport;
-        var services = report.Services ?? new List<ServiceSnapshotDto>();
         var ipAddresses = report.IpAddresses ?? new List<IpAddressDto>();
-        // Rapor ve ürün tanımları değişmediyse önceki sonuç kullanılır; pano her
-        // istekte bütün filoyu yeniden değerlendirmez.
-        var evaluation = record.Evaluation;
-        if (evaluation is null ||
-            !ReferenceEquals(evaluation.Report, report) ||
-            !ReferenceEquals(evaluation.Products, _data.Products))
-        {
-            var evaluatedStatuses = ProductHealthEvaluator.EvaluateAll(_data.Products, services);
-            var (evaluatedHealthy, evaluatedReasons) = EvaluateRisk(report, evaluatedStatuses);
-            evaluation = new MachineEvaluation(
-                report,
-                _data.Products,
-                evaluatedStatuses,
-                evaluatedHealthy,
-                evaluatedReasons);
-            record.Evaluation = evaluation;
-        }
-
-        var productStatuses = evaluation.ProductStatuses;
-        var isHealthy = evaluation.IsHealthy;
-        var riskReasons = evaluation.RiskReasons;
+        var evaluation = GetEvaluation(record, now);
         var lastSeen = record.LastSeenUtc == default ? report.CollectedAtUtc : record.LastSeenUtc;
         var firstSeen = record.FirstSeenUtc == default ? lastSeen : record.FirstSeenUtc;
         var isOffline = now - lastSeen > TimeSpan.FromMinutes(_data.OfflineThresholdMinutes);
@@ -1781,12 +1826,14 @@ internal sealed class ServerStore
                 .Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Address))
                 .Select(item => item.Address)
                 .ToList(),
-            Status = isOffline ? "offline" : isHealthy ? "healthy" : "risky",
-            StatusText = isOffline ? "Çevrimdışı" : isHealthy ? "Sağlıklı" : "Riskli",
-            IsHealthy = isHealthy,
+            Status = isOffline ? "offline" : evaluation.IsHealthy ? "healthy" : "risky",
+            StatusText = isOffline ? "Çevrimdışı" : evaluation.IsHealthy ? "Sağlıklı" : "Riskli",
+            IsHealthy = evaluation.IsHealthy,
             IsOffline = isOffline,
-            RiskReasons = riskReasons,
-            ProductStatuses = productStatuses,
+            RiskReasons = evaluation.RiskReasons,
+            Warnings = evaluation.Warnings,
+            HasExceptions = evaluation.Exceptions.Count > 0,
+            ProductStatuses = evaluation.ProductStatuses,
             FirstSeenUtc = firstSeen,
             LastSeenUtc = lastSeen,
             CollectedAtUtc = report.CollectedAtUtc,
@@ -1795,60 +1842,6 @@ internal sealed class ServerStore
             AgentVersion = report.AgentVersion ?? string.Empty,
             UsesPreviousApiKey = UsesOutdatedApiKey(record)
         };
-    }
-
-    private static (bool IsHealthy, List<string> RiskReasons) EvaluateRisk(
-        AgentReportDto report,
-        IReadOnlyCollection<ProductStatusDto> productStatuses)
-    {
-        var reasons = new List<string>();
-        var failingProducts = productStatuses.Where(status => !status.IsHealthy).ToList();
-
-        if (failingProducts.Count > 0)
-        {
-            reasons.Add($"Servis sorunu: {string.Join(", ", failingProducts.Select(status => status.DisplayName))}");
-        }
-
-        // BitLocker riski ajanın kendi risk listesine bırakılmaz; raporlanan
-        // birimlerden sunucuda yeniden hesaplanır. Metinler ajanla aynıdır,
-        // böylece aşağıdaki birleştirmede tekrar oluşmaz.
-        if (report.IsBitLockerApplicable)
-        {
-            reasons.AddRange(BitLockerRules.EvaluateRiskReasons(
-                report.BitLockerVolumes ?? new List<BitLockerVolumeDto>()));
-        }
-
-        foreach (var reason in report.RiskReasons ?? new List<string>())
-        {
-            if (string.IsNullOrWhiteSpace(reason))
-            {
-                continue;
-            }
-
-            var trimmed = reason.Trim();
-
-            // Ajanın eski ürün tanımına göre ürettiği genel servis özeti yerine
-            // sunucunun güncel tanımlarla hesapladığı sonuç kullanılır.
-            if (trimmed.StartsWith("Servis kontrollerinden", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.StartsWith("Servis sorunu:", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            // BitLocker riski yukarıda raporlanan birimlerden yeniden hesaplanır;
-            // ajanın (özellikle eski sürümlerin farklı) metinleri tekrar eklenmez.
-            if (BitLockerRules.IsBitLockerReason(trimmed))
-            {
-                continue;
-            }
-
-            if (!reasons.Contains(trimmed, StringComparer.CurrentCultureIgnoreCase))
-            {
-                reasons.Add(trimmed);
-            }
-        }
-
-        return (reasons.Count == 0, reasons);
     }
 
     private static bool MatchesSearch(MachineSummaryDto item, string term)
@@ -1860,6 +1853,7 @@ internal sealed class ServerStore
             Contains(item.ComputerModel, term) ||
             item.IpAddresses.Any(address => Contains(address, term)) ||
             item.RiskReasons.Any(reason => Contains(reason, term)) ||
+            item.Warnings.Any(warning => Contains(warning, term)) ||
             item.ProductStatuses.Any(status =>
                 Contains(status.DisplayName, term) || Contains(status.Details, term));
     }
@@ -1908,11 +1902,24 @@ internal sealed class ServerStore
             throw new StoreValidationException("Geçersiz servis eşleşme modu.");
         }
 
+        if (request.Expectation is { } expectation && !Enum.IsDefined(expectation))
+        {
+            throw new StoreValidationException("Geçersiz beklenen durum.");
+        }
+
+        if (request.Severity is not (null or CheckSeverity.Risk or CheckSeverity.Warning))
+        {
+            throw new StoreValidationException(
+                "Ürün için \"riskli say\" veya \"yalnızca uyarı\" seçilmelidir. Hiç değerlendirmemek için ürünü pasif yapın.");
+        }
+
         return new ProductUpsertRequest
         {
             DisplayName = displayName,
             ServiceNames = services,
             MatchMode = request.MatchMode,
+            Expectation = request.Expectation,
+            Severity = request.Severity,
             Enabled = request.Enabled,
             SortOrder = request.SortOrder
         };
@@ -1989,7 +1996,7 @@ internal sealed class ServerStore
         return builder.ToString().Trim('-');
     }
 
-    private static ProductDefinitionDto CloneProduct(ProductDefinitionDto product)
+    internal static ProductDefinitionDto CloneProduct(ProductDefinitionDto product)
     {
         return new ProductDefinitionDto
         {
@@ -1997,6 +2004,8 @@ internal sealed class ServerStore
             DisplayName = product.DisplayName,
             ServiceNames = product.ServiceNames.ToList(),
             MatchMode = product.MatchMode,
+            Expectation = product.Expectation,
+            Severity = product.Severity,
             Enabled = product.Enabled,
             SortOrder = product.SortOrder,
             UpdatedAtUtc = product.UpdatedAtUtc
@@ -2035,6 +2044,7 @@ internal sealed class ServerStore
             PreviousAgentApiKeyEarliestExpiresUtc = activePreviousKeys.Count > 0 ? activePreviousKeys[0].ExpiresUtc : null,
             PreviousAgentApiKeyCount = activePreviousKeys.Count,
             MachinesUsingPreviousApiKey = outdatedKeyMachines,
+            BootstrapCredentialsPresent = File.Exists(BootstrapCredentialsPath),
             Ad = GetAdStatus(),
             ServerTimeUtc = DateTimeOffset.UtcNow
         };

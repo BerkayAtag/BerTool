@@ -46,7 +46,8 @@ internal static class AgentReportBuilder
                 DisplayName = item.DisplayName,
                 IsHealthy = item.IsHealthy,
                 StatusText = item.StatusText,
-                Details = item.Details
+                Details = item.Details,
+                Level = item.Level
             }).ToList(),
             BitLockerVolumes = status.BitLockerVolumes.Select(item => new BitLockerVolumeDto
             {
@@ -54,6 +55,7 @@ internal static class AgentReportBuilder
                 EncryptionMethod = item.EncryptionMethod,
                 ProtectionOn = item.ProtectionOn,
                 ConversionStatus = item.ConversionStatus,
+                IsSystemDrive = item.IsSystemDrive,
                 IsHealthy = item.IsHealthy
             }).ToList(),
             IsBitLockerApplicable = status.IsBitLockerApplicable,
@@ -89,6 +91,6 @@ internal static class AgentReportBuilder
             return informationalVersion.Split('+')[0];
         }
 
-        return assembly.GetName().Version?.ToString(3) ?? "1.6.0";
+        return assembly.GetName().Version?.ToString(3) ?? "1.7.0";
     }
 }

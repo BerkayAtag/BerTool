@@ -75,8 +75,9 @@ internal static class ReportSanitizer
                     EncryptionMethod = method,
                     ProtectionOn = item.ProtectionOn,
                     ConversionStatus = conversion,
+                    IsSystemDrive = item.IsSystemDrive,
                     // Sağlık bayrağı ajandan alınmaz; yöntem, koruma ve dönüştürme
-                    // durumundan sunucuda hesaplanır.
+                    // durumundan sunucuda, güvenlik politikasına göre hesaplanır.
                     IsHealthy = BitLockerRules.IsHealthy(method, item.ProtectionOn, conversion)
                 };
             })
@@ -108,6 +109,14 @@ internal static class ReportSanitizer
         if (checkedAt == default || checkedAt > now + MaxFutureSkew || checkedAt < now - MaxReportAge)
         {
             checkedAt = collected;
+        }
+
+        var networkCheckedAt = report.NetworkQuality.CheckedAtUtc;
+        if (networkCheckedAt == default ||
+            networkCheckedAt > now + MaxFutureSkew ||
+            networkCheckedAt < now - MaxReportAge)
+        {
+            report.NetworkQuality.CheckedAtUtc = collected;
         }
 
         report.CollectedAtUtc = collected;
@@ -162,7 +171,8 @@ internal static class ReportSanitizer
 
     private static bool IsBidirectionalControl(char character)
     {
-        return character is '\u202A' or '\u202B' or '\u202C' or '\u202D' or '\u202E'
+        return character is '\u061C' or '\u200E' or '\u200F'
+            or '\u202A' or '\u202B' or '\u202C' or '\u202D' or '\u202E'
             or '\u2066' or '\u2067' or '\u2068' or '\u2069';
     }
 

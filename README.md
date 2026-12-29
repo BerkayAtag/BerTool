@@ -316,7 +316,7 @@ Her iki taraf da Inno Setup ile **EXE** kurulum dosyası olarak üretilir. Sunuc
 ### Gereksinimler
 
 - Windows / Linux (x64) veya .NET 8 destekleyen başka bir platform
-- Derleme için .NET 8 SDK
+- Derleme için .NET 10 SDK
 - Üretimde HTTPS sertifikası ve güvenlik duvarı
 
 ### Paketleme
@@ -681,7 +681,7 @@ BerToolSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://be
 ## Gereksinimler
 
 - Windows 10/11 (ajan ve sunucu, x64)
-- .NET 8 SDK (yalnızca derleme)
+- .NET 10 SDK (yalnızca derleme)
 - Inno Setup 6 (yalnızca kurulum EXE'leri)
 
 Yayınlanan ajan **self-contained** ve **single-file** olduğu için hedef makinede .NET runtime gerekmez. Sunucu setup dosyası da self-contained üretilir.
@@ -730,7 +730,7 @@ Ajanı tek seferlik raporla test etme:
 ```powershell
 $env:BERTOOL_SERVER_URL = "http://127.0.0.1:5181"
 $env:BERTOOL_AGENT_API_KEY = "<AJAN-API-ANAHTARI>"
-.\src\BerTool.TrayAgent\bin\Release\net8.0-windows\BerTool.TrayAgent.exe --report-once
+.\src\BerTool.TrayAgent\bin\Release\net10.0-windows\BerTool.TrayAgent.exe --report-once
 ```
 
 ## Kod imzalama
