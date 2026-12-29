@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://berkayatag.github.io/BerTool/screenshots/dashboard.png">
 <title>BerTool — Makine güvenliği tek ekranda</title>
 <link rel="icon" type="image/png" href="assets/bertool-logo.png">
-<link rel="stylesheet" href="site.css?v=1.6.0">
+<link rel="stylesheet" href="site.css?v=1.7.0">
 <script>
   // Varsayılan aydınlık tema; ziyaretçinin seçimi bu tarayıcıda hatırlanır.
   // Sayfa boyanmadan önce uygulanır, böylece tema geçişinde yanıp sönme olmaz.
@@ -40,7 +40,7 @@
 <main id="main">
   <section class="hero">
     <div class="hero-copy">
-      <p class="eyebrow">Sürüm 1.6.0 · Windows x64</p>
+      <p class="eyebrow">Sürüm 1.7.0 · Windows x64</p>
       <h1>Makine güvenliği<br><em>tek ekranda.</em></h1>
       <p class="lead">BerTool, Windows bilgisayarlardaki güvenlik ajanlarını, servisleri ve BitLocker şifrelemesini izler. Tray ajanı durumu kullanıcıya gösterir, merkezi konsol tüm filoyu sağlıklı, riskli ve çevrimdışı olarak ayırır.</p>
       <div class="actions">
@@ -69,12 +69,12 @@
       <article>
         <span class="num">01</span>
         <h3>Ürün bazlı servis kontrolü</h3>
-        <p>Bigfix, Delinea, DLP, Zabbix, Defender gibi ürünlerin hangi servislere baktığını konsoldan tanımlayın. Değişiklik mevcut raporlara anında uygulanır.</p>
+        <p>Hangi servisin çalışması, hangisinin hiç bulunmaması gerektiğini konsoldan tanımlayın. Karşılanmayan kural makineyi riskli ya da yalnızca uyarılı yapar.</p>
       </article>
       <article>
         <span class="num">02</span>
-        <h3>BitLocker denetimi</h3>
-        <p>Tüm sabit disklerde XTS-AES-256, açık koruma ve tamamlanmış şifreleme aranır; askıya alınmış koruma da yakalanır. Risk sunucuda yeniden hesaplanır; ajanın beyanına güvenilmez.</p>
+        <h3>Ayarlanabilir güvenlik politikası</h3>
+        <p>Kabul edilen BitLocker yöntemlerini, hangi sorunun riskli sayılacağını ve makine istisnalarını siz belirleyin. Kaydetmeden önce hangi makinelerin etkileneceğini görün.</p>
       </article>
       <article>
         <span class="num">03</span>
@@ -106,7 +106,8 @@
     </div>
     <div class="gallery">
       <figure class="wide"><img src="screenshots/machine-detail.png" data-light-src="screenshots/machine-detail.png" data-dark-src="screenshots/machine-detail-dark.png" alt="Makine detayı: risk değerlendirmesi, ürün durumları, cihaz bilgileri ve ağ kalitesi" loading="lazy" width="1440" height="900"><figcaption>Makine detayı — risk nedenleri, ürün durumları, donanım ve ağ.</figcaption></figure>
-      <figure><img src="screenshots/products.png" data-light-src="screenshots/products.png" data-dark-src="screenshots/products-dark.png" alt="Ürün tanımları ekranı: ürün, beklenen servisler ve eşleşme modu" loading="lazy" width="1440" height="900"><figcaption>Ürün tanımları</figcaption></figure>
+      <figure><img src="screenshots/policy.png" data-light-src="screenshots/policy.png" data-dark-src="screenshots/policy-dark.png" alt="Güvenlik politikası ekranı: BitLocker kuralları ve istisnalar" loading="lazy" width="1440" height="900"><figcaption>Güvenlik politikası ve istisnalar</figcaption></figure>
+      <figure><img src="screenshots/products.png" data-light-src="screenshots/products.png" data-dark-src="screenshots/products-dark.png" alt="Ürün tanımları ekranı: ürün, servisler, kural ve karşılanmadığında sayılacağı durum" loading="lazy" width="1440" height="900"><figcaption>Ürün tanımları</figcaption></figure>
       <figure><img src="screenshots/dashboard-dark.png" data-light-src="screenshots/dashboard-dark.png" data-dark-src="screenshots/dashboard.png" data-light-alt="Koyu temada yönetim konsolu" data-dark-alt="Aydınlık temada yönetim konsolu" alt="Koyu temada yönetim konsolu" loading="lazy" width="1440" height="900"><figcaption data-light-text="Konsolda koyu tema" data-dark-text="Konsolda aydınlık tema">Konsolda koyu tema</figcaption></figure>
       <figure><img src="screenshots/settings.png" data-light-src="screenshots/settings.png" data-dark-src="screenshots/settings-dark.png" alt="Sunucu ayarları: raporlama, Active Directory ve ajan API anahtarı" loading="lazy" width="1440" height="900"><figcaption>Sunucu ayarları ve Active Directory</figcaption></figure>
       <figure><img src="screenshots/login.png" data-light-src="screenshots/login.png" data-dark-src="screenshots/login-dark.png" alt="Yönetici giriş ekranı" loading="lazy" width="1440" height="900"><figcaption>Yönetici girişi</figcaption></figure>
@@ -120,23 +121,23 @@
       <p class="muted">Her iki kurulum da self-contained'dir; hedef makinede .NET gerekmez. Programlar ve Özellikler'de yayıncı <strong>Berkay Atağ</strong> olarak görünür.</p>
     </div>
     <ol class="steps">
-      <li><strong>Sunucuyu kurun.</strong><p><code>BerTool.Server.Setup-1.6.0.exe</code> dosyasını çift tıklayın, <em>Kur</em>'a basın. Konsol açılır; ilk giriş bilgileri bitiş ekranından görüntülenebilir.</p></li>
+      <li><strong>Sunucuyu kurun.</strong><p><code>BerTool.Server.Setup-1.7.0.exe</code> dosyasını çift tıklayın, <em>Kur</em>'a basın. Konsol açılır; ilk giriş bilgileri bitiş ekranından görüntülenebilir.</p></li>
       <li><strong>Ajan anahtarını alın.</strong><p>Konsolda <em>Sunucu Ayarları → Ajan API Anahtarı</em> bölümünden anahtarı üretin veya ilk kurulum dosyasındaki anahtarı kullanın.</p></li>
-      <li><strong>İstemciyi dağıtın.</strong><p><code>BerTool.Client.Setup-1.6.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://sunucu" /APIKEY="…"</code> ile sessiz kurun ya da çift tıklayıp yerel modda çalıştırın.</p></li>
+      <li><strong>İstemciyi dağıtın.</strong><p><code>BerTool.Client.Setup-1.7.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://sunucu" /APIKEY="…"</code> ile sessiz kurun ya da çift tıklayıp yerel modda çalıştırın.</p></li>
     </ol>
   </section>
 
   <section class="section download">
     <div>
-      <h2>BerTool 1.6.0</h2>
-      <p class="muted">Sunucu ve istemci için ayrı Windows x64 kurulum dosyaları, SHA-256 özetleriyle. Bu sürüm kapsamlı bir hata düzeltme sürümüdür: BitLocker denetimi, kesintisiz anahtar yenileme, hafif ağ ölçümü ve daha dayanıklı sunucu (<a class="inline-link" href="https://github.com/BerkayAtag/BerTool/blob/main/CHANGELOG.md">değişiklikler</a>).</p>
-      <p class="note">Her sürüm, temiz bir Windows'ta gerçek ajanla 17 uçtan uca kullanım senaryosundan geçer (<a class="inline-link" href="https://github.com/BerkayAtag/BerTool/blob/main/docs/USE-CASES.md">senaryolar</a>).</p>
+      <h2>BerTool 1.7.0</h2>
+      <p class="muted">Sunucu ve istemci için ayrı Windows x64 kurulum dosyaları, SHA-256 özetleriyle. Bu sürümde neyin güvenli sayılacağı konsoldan ayarlanır; güvenlik incelemesinde bulunan açıklar kapatıldı ve .NET 10 LTS'ye geçildi (<a class="inline-link" href="https://github.com/BerkayAtag/BerTool/blob/main/CHANGELOG.md">değişiklikler</a>).</p>
+      <p class="note">Her sürüm, temiz bir Windows'ta gerçek ajanla uçtan uca kullanım senaryolarından geçer (<a class="inline-link" href="https://github.com/BerkayAtag/BerTool/blob/main/docs/USE-CASES.md">senaryolar</a>).</p>
       <p class="note">Kurulum dosyaları Authenticode ile imzalı değildir; SmartScreen uyarısında "Ek bilgi → Yine de çalıştır" seçin. Kurum dağıtımında kendi kod imzalama sertifikanızı kullanın.</p>
     </div>
     <div class="download-links">
-      <a class="button" href="https://github.com/BerkayAtag/BerTool/releases/download/v1.6.0/BerTool.Server.Setup-1.6.0.exe">Sunucu kurulumu <span aria-hidden="true">↓</span></a>
-      <a class="button secondary" href="https://github.com/BerkayAtag/BerTool/releases/download/v1.6.0/BerTool.Client.Setup-1.6.0.exe">İstemci kurulumu <span aria-hidden="true">↓</span></a>
-      <a class="link" href="https://github.com/BerkayAtag/BerTool/releases/tag/v1.6.0">Sürüm notları ve SHA-256 →</a>
+      <a class="button" href="https://github.com/BerkayAtag/BerTool/releases/download/v1.7.0/BerTool.Server.Setup-1.7.0.exe">Sunucu kurulumu <span aria-hidden="true">↓</span></a>
+      <a class="button secondary" href="https://github.com/BerkayAtag/BerTool/releases/download/v1.7.0/BerTool.Client.Setup-1.7.0.exe">İstemci kurulumu <span aria-hidden="true">↓</span></a>
+      <a class="link" href="https://github.com/BerkayAtag/BerTool/releases/tag/v1.7.0">Sürüm notları ve SHA-256 →</a>
     </div>
   </section>
 </main>

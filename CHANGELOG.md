@@ -1,5 +1,37 @@
 # Değişiklikler
 
+## 1.7.0 — 29 Aralık 2026
+
+Neyin güvenli, neyin riskli sayılacağı artık yönetim konsolundan ayarlanır. Güvenlik incelemesinde bulunan açıklar ve hatalar giderildi. Tray ajanının ekranına yeni bölüm eklenmedi.
+
+### Esnek güvenlik politikası
+- **Güvenlik Politikası ekranı.** BitLocker için kabul edilen yöntemler, yalnızca Windows sürücüsünü denetleme, muaf bilgisayar modelleri (eskiden kodda sabit olan VMware dahil) ve beş sorun türünün her biri için *Riskli say / Yalnızca uyarı ver / Yok say* seçilir; kontrol tümüyle kapatılabilir.
+- **Ürün kuralları.** Bir servisin çalışması dışında kurulu olmasının yeterli olduğu, çalışmaması veya hiç kurulu olmaması gerektiği tanımlanabilir. Kural karşılanmadığında makinenin riskli mi yoksa yalnızca uyarılı mı sayılacağı ürün bazında seçilir.
+- **İstisnalar.** Bir kontrol tek makinede ya da makine adı, domain veya model desenine uyan makinelerde kapatılır veya uyarıya düşürülür. Gerekçe zorunludur; bitiş günü verilirse istisna kendiliğinden kalkar. Makine detayındaki *İstisna ekle*, formu o makinenin sorunlarıyla doldurulmuş açar.
+- **Etki önizlemesi.** Politika, ürün veya istisna kaydedilmeden önce hangi makinelerin riskli ya da sağlıklı olacağı gösterilir.
+- **Uyarı düzeyi.** Uyarılar makineyi riskli yapmaz; *Uyarılı* sekmesinde, listede sarı etiketle, makine detayında ve CSV'de ("Uyarılar", "İstisna" sütunları) görünür.
+- Ajan ve sunucu kararı aynı kodla verir; tray simgesi konsolla aynı sonucu gösterir. Ajana istisna listesi gönderilmez, yalnızca kendi makinesi için hesaplanmış kurallar gider. 1.6.0 ve öncesi ajanlara, bilmedikleri kurallar gönderilmez; bu makinelerde tray simgesi eski kurala göre kalır.
+- Varsayılan politika 1.6.0'daki sabit kurallarla aynıdır.
+
+### Güvenlik
+- **AD hizmet hesabı parolası sızdırılabiliyordu:** konsola erişen biri AD sunucu adresini kendi sunucusuyla değiştirip parolayı boş bırakarak *Bağlantıyı test et* dediğinde, ekranda hiç gösterilmeyen kayıtlı parola o sunucuya gönderiliyordu. Sunucu, port, şifreleme veya hizmet hesabı değiştiğinde parola artık yeniden istenir.
+- **Çıkış yalnızca tarayıcıdaki çerezi siliyordu:** önceden kopyalanmış oturum çerezi süresi dolana kadar çalışmaya devam ediyordu. Çıkış yapılan oturum artık sunucuda da geçersiz olur.
+- **İstemci kurulumu, `%PROGRAMDATA%\BerTool` içinde önceden bırakılmış dosyalara güveniyordu:** kurulumdan önce standart bir kullanıcının koyduğu `agent-settings.json` ajanı başka bir sunucuya yönlendirebilir, klasörün sahibi kalan kullanıcı izinleri geri açabilirdi. Klasör sahipliği yönetici grubuna alınır, içindeki özel izinler sıfırlanır, yönetici tarafından oluşturulmamış ayar dosyası ve kaldırma yedeği kullanılmaz.
+- **.NET 10 (LTS):** .NET 8'in desteği 10 Kasım 2026'da bitti ve artık güvenlik güncellemesi almıyor. Kurulum dosyaları çalışma zamanını içinde taşıdığı için sunucu ve ajan .NET 10'a geçirildi (destek: 14 Kasım 2028'e kadar).
+- Yönetici şifresi özeti 210.000 yerine 600.000 PBKDF2-SHA256 iterasyonuyla saklanır; mevcut özet ilk başarılı girişte yükseltilir. Bilinmeyen kullanıcı adıyla yapılan denemenin yanıt süresi kayıtlı kullanıcıyla aynıdır.
+- İlk şifreyi ve ajan anahtarını düz metin içeren `bootstrap-credentials.txt` sunucuda unutulabiliyordu; konsol dosya durdukça uyarır ve tek tıkla siler. Linux'ta dosya yalnızca sahibi tarafından okunabilir.
+- Şifre değiştirme ekranındaki mevcut şifre denemeleri de giriş gibi sınırlandırılır.
+- Rapor metinlerinden eksik kalan çift yönlü yazı denetim karakterleri de temizlenir (makine adını olduğundan farklı göstermeyi önler).
+
+### Düzeltilen hatalar
+- `manage-bde` çıktısındaki "XTS-AES 256" değeri AES-CBC-256 sanılıyordu; önbellek bu yoldan yazıldığında uygun şekilde şifrelenmiş disk riskli görünüyordu.
+- Windows servis listesi okunamadığında bütün ürünler "Bulunamadı" ve makine riskli raporlanıyordu; artık bu durum rapor edilmez, bir sonraki yenilemede tekrar denenir.
+- Diske yazılamayan rapor bellekte kalıyor, konsol sunucu yeniden başlayınca kaybolacak bir durumu gösteriyordu.
+- 24 saatten uzun çevrimdışı eşiği ajanda 24 saate kırpılıyordu.
+
+### Diğer
+- Birim testleri 114'ten 177'ye çıktı; uçtan uca testlere dört senaryo (UC-18–21) eklendi. Kurulum testi, önceden bırakılmış ayar dosyasını ve klasör izinlerini de doğrular.
+
 ## 1.6.0 — 14 Kasım 2026
 
 Kapsamlı hata düzeltme sürümü. Sunucu, yönetim konsolu, tray ajanı ve istemci kurulumu baştan sona incelendi; bulunan hatalar düzeltildi, kullanımı zor iki özellik yeniden tasarlandı.

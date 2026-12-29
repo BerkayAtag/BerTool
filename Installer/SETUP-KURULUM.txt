@@ -1,12 +1,12 @@
-BerTool 1.6.0 - Setup Dosyalari
+BerTool 1.7.0 - Setup Dosyalari
 ================================
 
 Bu klasorde iki kurulum dosyasi bulunur:
 
-1) BerTool.Client.Setup-1.6.0.exe
+1) BerTool.Client.Setup-1.7.0.exe
    Windows istemci / tray ajani kurulumu (Inno Setup, yonetici).
 
-2) BerTool.Server.Setup-1.6.0.exe
+2) BerTool.Server.Setup-1.7.0.exe
    BerTool sunucusu ve yonetim konsolu kurulumu (Inno Setup, kullanici bazli).
 
 Her iki dosya da self-contained'dir; hedef makinede .NET runtime gerekmez.
@@ -17,7 +17,7 @@ ISTEMCI KURULUMU
 Cift tiklayip "Kur" dugmesine basmak yeterlidir (yonetici onayi istenir);
 ajan yerel modda calisir. Sunucuya raporlama icin yonetici olarak cmd acin:
 
-  BerTool.Client.Setup-1.6.0.exe /SERVERURL="https://sunucu-adresi" /APIKEY="AJAN-API-ANAHTARI"
+  BerTool.Client.Setup-1.7.0.exe /SERVERURL="https://sunucu-adresi" /APIKEY="AJAN-API-ANAHTARI"
 
 Sunucu adresi ve API anahtari verilmezse ajan yerel modda calisir.
 Yerel olmayan sunucularda HTTPS zorunludur; http:// yalnizca 127.0.0.1,
@@ -25,7 +25,7 @@ localhost ve [::1] icin kabul edilir.
 
 Hazir ayar dosyasiyla:
 
-  BerTool.Client.Setup-1.6.0.exe /AGENTSETTINGSFILE="C:\Temp\agent-settings.json"
+  BerTool.Client.Setup-1.7.0.exe /AGENTSETTINGSFILE="C:\Temp\agent-settings.json"
 
 Dosyadaki serverUrl icin de ayni HTTPS kurali gecerlidir. Parametreler
 dosyalar kopyalanmadan once dogrulanir: gecersiz adres, eksik /APIKEY veya
@@ -45,6 +45,9 @@ Sessiz kurulum icin /SILENT veya /VERYSILENT kullanin; /S degil.
 Kurulum sonrasi:
 - Ajan Program Files altina kurulur ve Windows acilisinda baslar.
 - Ajan ayari: C:\ProgramData\BerTool\agent-settings.json
+- Bu klasore yalnizca yoneticiler yazabilir. Ilk kurulumda yonetici olmayan
+  birinin biraktigi agent-settings.json kullanilmaz;
+  agent-settings.json.guvenilmeyen adiyla ayrilir.
 - Kaldirma sirasinda agent-settings.json ve BitLocker cache'i korunur;
   ayrica C:\ProgramData\BerToolUninstallBackup altina yedeklenir ve yeniden
   kurulumda geri yuklenir. Bu verileri de silmek icin kaldirmadan sonra
@@ -86,7 +89,8 @@ Ilk kurulum bilgileri:
 
 Dosyada yonetici sifresi ve ajan API anahtari bulunur. Ilk giristen sonra
 yonetici sifresini degistirin, bilgileri guvenli bir yere tasiyin ve
-bootstrap-credentials.txt dosyasini silin. Ajanlara API anahtarini
+bootstrap-credentials.txt dosyasini silin (konsolda Sunucu Ayarlari ekranindaki
+"Dosyayi sil" dugmesi de siler). Ajanlara API anahtarini
 /SERVERURL ve /APIKEY parametreleriyle verin.
 
 Ajan API anahtarini yenilemek (Ayarlar > Ajan API Anahtari) raporlamayi
@@ -102,18 +106,22 @@ Konsol:
 - Ayarlar > Active Directory bolumunden AD entegrasyonu düzenlenebilir.
   LDAPS veya StartTLS secin, baglanti testini calistirin ve kaydedin.
   Degisiklikler yeniden baslatma gerektirmez.
+- Guvenlik Politikasi ekranindan BitLocker kurallari ve makine istisnalari,
+  Urun Tanimlari ekranindan servis beklentileri yonetilir. Yeni kurallarin tray
+  simgesine de yansimasi icin istemcileri de 1.7.0'a guncelleyin.
 - Hizmet hesabi parolasi istemciye geri gonderilmez; bos birakilirsa kayitli
-  parola korunur. Sifresiz LDAP ve sertifika dogrulamasini kapatma yalnizca
+  parola korunur. Sunucu, port, sifreleme veya hizmet hesabi degisirse parola
+  yeniden girilmelidir. Sifresiz LDAP ve sertifika dogrulamasini kapatma yalnizca
   appsettings.json uzerinden acilabilir ve konsolda uyari olarak gorunur.
 
 Kurulum parametreleri (istege bagli):
 
-  BerTool.Server.Setup-1.6.0.exe /PORT=5081 /BIND=127.0.0.1
-  BerTool.Server.Setup-1.6.0.exe /URLS="https://0.0.0.0:5443"
-  BerTool.Server.Setup-1.6.0.exe /DATADIR="C:\BerToolData"
-  BerTool.Server.Setup-1.6.0.exe /FORCECONFIG=1
-  BerTool.Server.Setup-1.6.0.exe /SILENT
-  BerTool.Server.Setup-1.6.0.exe /VERYSILENT /SUPPRESSMSGBOXES
+  BerTool.Server.Setup-1.7.0.exe /PORT=5081 /BIND=127.0.0.1
+  BerTool.Server.Setup-1.7.0.exe /URLS="https://0.0.0.0:5443"
+  BerTool.Server.Setup-1.7.0.exe /DATADIR="C:\BerToolData"
+  BerTool.Server.Setup-1.7.0.exe /FORCECONFIG=1
+  BerTool.Server.Setup-1.7.0.exe /SILENT
+  BerTool.Server.Setup-1.7.0.exe /VERYSILENT /SUPPRESSMSGBOXES
 
   /BIND       Dinlenecek IP. Varsayilan 127.0.0.1 (yalnizca yerel).
   /PORT       Port. Varsayilan 5081.
@@ -134,7 +142,7 @@ Mevcut kurulum uzerine kurulum:
   korunur.
 - Yalnizca uygulama dosyalari guncellenir.
 - Eski portable (ZIP) kurulumdan geciyorsaniz veri dizinini acikca verin:
-    BerTool.Server.Setup-1.6.0.exe /DATADIR="ESKI-VERI-KLASORU" /FORCECONFIG=1
+    BerTool.Server.Setup-1.7.0.exe /DATADIR="ESKI-VERI-KLASORU" /FORCECONFIG=1
 - appsettings.json icinde eski varsayilan http://0.0.0.0:5080 adresi duruyorsa,
   yalnizca yerel erisim icin /FORCECONFIG=1 ile yeniden calistirin. 1.4.0 ile
   gelen varsayilan adres http://127.0.0.1:5080'dir.

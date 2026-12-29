@@ -7,12 +7,12 @@
 <p align="center"><a href="https://berkayatag.github.io/BerTool/"><strong>🌐 Tanıtım sayfası: berkayatag.github.io/BerTool</strong></a></p>
 
 <p align="center">
-<a href="https://github.com/BerkayAtag/BerTool/releases/tag/v1.6.0">İndir (1.6.0)</a> ·
+<a href="https://github.com/BerkayAtag/BerTool/releases/tag/v1.7.0">İndir (1.7.0)</a> ·
 <a href="#hızlı-kurulum">Hızlı kurulum</a> ·
 <a href="CHANGELOG.md">Değişiklikler</a>
 </p>
 
-<p align="center">1.6.0 · Windows x64 · .NET 8 (self-contained) · MIT · Berkay Atağ</p>
+<p align="center">1.7.0 · Windows x64 · .NET 10 (self-contained) · MIT · Berkay Atağ</p>
 
 ![BerTool yönetim konsolu — sentetik demo verisi](docs/screenshots/dashboard.png)
 
@@ -25,12 +25,12 @@ Tüm arayüz, log ve dokümantasyon Türkçedir.
 
 ## Hızlı kurulum
 
-[Releases](https://github.com/BerkayAtag/BerTool/releases/tag/v1.6.0) sayfasından iki kurulum dosyasını indirin. Her ikisi de tıkla-kur şeklindedir: çift tıklayın, **Kur**'a basın, **Bitir**. Hedef makinede .NET gerekmez.
+[Releases](https://github.com/BerkayAtag/BerTool/releases/tag/v1.7.0) sayfasından iki kurulum dosyasını indirin. Her ikisi de tıkla-kur şeklindedir: çift tıklayın, **Kur**'a basın, **Bitir**. Hedef makinede .NET gerekmez.
 
 | Dosya | Ne kurar | Yetki |
 | --- | --- | --- |
-| `BerTool.Server.Setup-1.6.0.exe` | Sunucu ve yönetim konsolu (`http://127.0.0.1:5081`) | Standart kullanıcı |
-| `BerTool.Client.Setup-1.6.0.exe` | Windows tray ajanı | Yönetici |
+| `BerTool.Server.Setup-1.7.0.exe` | Sunucu ve yönetim konsolu (`http://127.0.0.1:5081`) | Standart kullanıcı |
+| `BerTool.Client.Setup-1.7.0.exe` | Windows tray ajanı | Yönetici |
 | `SHA256SUMS.txt` | Dosya bütünlüğü özetleri | — |
 | `e2e-results.json` | Bu kurulum dosyalarıyla çalıştırılan uçtan uca senaryo sonuçları | — |
 
@@ -38,12 +38,12 @@ Tüm arayüz, log ve dokümantasyon Türkçedir.
 2. **İstemci:** sunucu adresi ve anahtarla sessiz dağıtın:
 
    ```cmd
-   BerTool.Client.Setup-1.6.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://bertool.example.com" /APIKEY="AJAN-API-ANAHTARI"
+   BerTool.Client.Setup-1.7.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://bertool.example.com" /APIKEY="AJAN-API-ANAHTARI"
    ```
 
    Parametresiz çift tıklandığında ajan yerel modda çalışır (yalnızca tray durumu).
 
-Programlar ve Özellikler (`appwiz.cpl`) içinde her iki ürün de kırmızı BerTool simgesi ve **Berkay Atağ** yayıncı adıyla görünür. Yayınlanan 1.6.0 kurulum dosyaları henüz Authenticode ile imzalı değildir; Windows SmartScreen uyarısında *Ek bilgi → Yine de çalıştır* seçin. Derleme hattı imzalamaya hazırdır; ayrıntılar [Kod imzalama](#kod-imzalama) bölümündedir.
+Programlar ve Özellikler (`appwiz.cpl`) içinde her iki ürün de kırmızı BerTool simgesi ve **Berkay Atağ** yayıncı adıyla görünür. Yayınlanan 1.7.0 kurulum dosyaları henüz Authenticode ile imzalı değildir; Windows SmartScreen uyarısında *Ek bilgi → Yine de çalıştır* seçin. Derleme hattı imzalamaya hazırdır; ayrıntılar [Kod imzalama](#kod-imzalama) bölümündedir.
 
 > **Akıllı Uygulama Denetimi (Smart App Control):** Bu özellik açık olan Windows 11 makinelerinde imzasız uygulamalar, SmartScreen uyarısından farklı olarak doğrudan engellenebilir. Bu makinelerde BerTool'u çalıştırmak için kurulum dosyalarının güvenilir bir kod imzalama sertifikasıyla imzalanması gerekir.
 
@@ -52,12 +52,25 @@ Programlar ve Özellikler (`appwiz.cpl`) içinde her iki ürün de kırmızı Be
 | Makine detayı | Ürün tanımları |
 | --- | --- |
 | ![Makine detayı](docs/screenshots/machine-detail.png) | ![Ürün tanımları](docs/screenshots/products.png) |
-| **Koyu tema** | **Sunucu ayarları ve Active Directory** |
-| ![Koyu tema](docs/screenshots/dashboard-dark.png) | ![Sunucu ayarları](docs/screenshots/settings.png) |
+| **Güvenlik politikası** | **Sunucu ayarları ve Active Directory** |
+| ![Güvenlik politikası](docs/screenshots/policy.png) | ![Sunucu ayarları](docs/screenshots/settings.png) |
 
 Ekran görüntülerindeki makineler ve kullanıcılar sentetik test verisidir.
 
-## 1.6.0 ile gelenler
+## 1.7.0 ile gelenler
+
+Neyin güvenli, neyin riskli sayılacağı artık konsoldan ayarlanır; güvenlik incelemesinde bulunan açıklar kapatıldı.
+
+- **Güvenlik Politikası ekranı:** kabul edilen BitLocker yöntemleri, yalnızca Windows sürücüsünün denetlenmesi, muaf modeller ve her sorun türü için *Riskli say / Yalnızca uyarı ver / Yok say* seçimi.
+- **Ürün kuralları:** servis çalışmalı, kurulu olması yeterli, çalışmamalı veya hiç kurulu olmamalı (izin verilmeyen yazılımlar). Karşılanmazsa makine riskli ya da yalnızca uyarılı sayılır.
+- **İstisnalar:** tek makine, makine adı, domain veya model deseni için bir kontrol kapatılır ya da uyarıya düşürülür; gerekçe zorunlu, bitiş günü isteğe bağlıdır.
+- **Etkiyi önizle:** değişiklik kaydedilmeden önce hangi makinelerin riskli veya sağlıklı olacağı görünür.
+- **Güvenlik:** AD hizmet hesabı parolasının sunucu adresi değiştirilerek dışarı sızdırılabilmesi, çıkış yapılmış oturumun kopyalanmış çerezle kullanılabilmesi ve istemci kurulumundan önce bırakılmış ayar dosyasına güvenilmesi giderildi. Şifre özeti 600.000 iterasyona çıkarıldı.
+- **.NET 10 (LTS):** .NET 8'in desteği 10 Kasım 2026'da bitti; sunucu ve ajan .NET 10 ile yayınlanır.
+
+Tray ajanının ekranında yeni bölüm yoktur. Politika varsayılan değerlerinde 1.6.0 ile aynı sonucu verir; yükseltme hiçbir makinenin durumunu kendiliğinden değiştirmez. Tek fark: `manage-bde` çıktısından okunan XTS-AES-256 diskler yanlışlıkla riskli görünüyordu, artık uygun sayılır.
+
+### 1.6.0
 
 Kapsamlı hata düzeltme sürümü: sunucu, konsol, tray ajanı ve kurulum baştan sona incelendi.
 
@@ -102,7 +115,8 @@ Tüm liste: [CHANGELOG.md](CHANGELOG.md).
 - Ürün ve ürün durumu bazında filtreleme
 - Makine detayında tüm Windows servis anlık görüntüsü ve servis arama
 - Ürün tanımı ekleme, düzenleme, silme (hangi ürünün hangi servislere baktığı)
-- Ürün tanımı değiştiğinde mevcut raporların anında yeniden değerlendirilmesi
+- Ürün veya politika değiştiğinde mevcut raporların anında yeniden değerlendirilmesi
+- Konsoldan ayarlanan güvenlik politikası: ürün beklentileri, BitLocker kuralları, uyarı/riskli ayrımı, istisnalar ve etki önizlemesi
 - Rapor aralığı, çevrimdışı eşiği ve geçmiş limiti ayarları
 - CSV dışa aktarma (UTF-8 BOM, Excel uyumlu)
 - Yönetici oturumu, şifre değiştirme ve ajan API anahtarı yenileme
@@ -141,9 +155,12 @@ src/
     Contracts/
       AgentContracts.cs
       AdminContracts.cs
+      PolicyContracts.cs
     Products/
       DefaultProductCatalog.cs
       ProductHealthEvaluator.cs
+      BitLockerRules.cs
+      SecurityEvaluator.cs
   BerTool.Server/
     Program.cs
     appsettings.json
@@ -152,6 +169,9 @@ src/
       AdOptions.cs
     Storage/
       ServerStore.cs
+      ServerStore.Policy.cs
+      ServerStore.Sessions.cs
+      PolicyEngine.cs
       StoredModels.cs
     Endpoints/
       AgentEndpoints.cs
@@ -168,6 +188,7 @@ src/
       index.html
       styles.css
       app.js
+      policy.js
       theme.js
   BerTool.TrayAgent/
     Program.cs
@@ -222,7 +243,7 @@ Bir yenileme sırasında:
 1. Sunucudan alınan (veya önbellekteki/varsayılan) ürün tanımlarına göre Windows servisleri okunur.
 2. Cihaz bilgileri toplanır.
 3. Ağ kalitesi ölçülür.
-4. BitLocker durumu okunur (VMware istisnası hariç).
+4. BitLocker durumu okunur ve sunucudan gelen politikaya göre değerlendirilir.
 5. Sonuç `HealthStatus` modelinde birleştirilir, tray/popup güncellenir.
 6. Raporlama zamanı geldiyse tüm veri sunucuya gönderilir.
 
@@ -240,18 +261,43 @@ Konsoldan rapor aralığı, çevrimdışı eşiği veya ürün tanımı değişt
 - Ürün tanımı veya ayar değiştiğinde `ConfigVersion` artırılır. Dashboard, kayıtlı servis anlık görüntülerini **güncel tanımlarla hemen yeniden değerlendirir**; ajanlar değişikliği en geç 45 saniye içinde alır ve hemen rapor gönderir.
 - Ayar değerleri gerçekten değişmediyse `ConfigVersion` artırılmaz; gereksiz ajan yenilemeleri önlenir.
 - Geçmiş limiti düşürüldüğünde mevcut makine geçmişleri **anında** yeni sınıra göre kırpılır.
-- Makine durumu: son raporu çevrimdışı eşiğini aşmışsa **Çevrimdışı**, değilse güncel ürün sonuçlarına ve hizmet dışı risk nedenlerine göre **Sağlıklı / Riskli**.
+- Makine durumu: son raporu çevrimdışı eşiğini aşmışsa **Çevrimdışı**, değilse güncel ürün tanımlarına ve güvenlik politikasına göre **Sağlıklı / Riskli**.
 
 ### Sağlık Kuralları
 
-Cihaz **Sağlıklı** kabul edilir ancak ve ancak:
+Her kontrolün sonucu dört düzeyden biridir: **Uygun**, **Uyarı**, **Riskli** veya **Kapsam dışı**. En az bir kontrol riskliyse cihaz **Riskli**, değilse **Sağlıklı** olur. Uyarılar durumu değiştirmez; konsolda *Uyarılı* sekmesinde ve makine detayında görünür. Ağ hızı ve gecikme bilgilendirme amaçlıdır.
 
-- Etkin tüm ürün tanımlarındaki servis kontrolleri başarılıysa,
-- BitLocker uygulanabilir bir cihazsa tüm sabit disklerde yöntem `XTS-AES-256`, BitLocker koruması açık ve şifreleme tamamlanmış ise.
+Hangi sorunun hangi düzeyde sayılacağı konsoldan belirlenir. Varsayılan kurallar:
 
-Aksi halde **Riskli** olur. Ağ hızı ve gecikme bilgilendirme amaçlıdır; genel durumu etkilemez.
+- Etkin tüm ürün tanımlarındaki servisler çalışıyor olmalı,
+- Tüm sabit disklerde yöntem `XTS-AES-256`, BitLocker koruması açık ve şifreleme tamamlanmış olmalı (`VMware` modelleri muaf).
 
-Servis adları ve görünen adlar büyük/küçük harf duyarsız karşılaştırılır; noktalama ve boşluk farkları normalize edilir. Eşleşme en güçlüden en zayıfa aranır: birebir servis adı, birebir görünen ad, noktalama/boşluk farkı gözetmeyen eşitlik, en son (8+ karakterli adlarda) içerme; aynı düzeydeki adaylar arasında çalışan servis tercih edilir. Ürün tanımındaki eşleşme modu **Tümü çalışmalı** veya **En az biri çalışmalı** olabilir. Servis bulunamazsa **Bulunamadı**, bulunup çalışmıyorsa **Çalışmıyor** gösterilir.
+#### Güvenlik politikası
+
+**Ürün kuralları** (*Ürün Tanımları*):
+
+| Alan | Seçenekler |
+| --- | --- |
+| Beklenen durum | Çalışıyor olmalı · Kurulu olması yeterli · Çalışmıyor olmalı · Kurulu olmamalı |
+| Birden çok servis varsa | Tümü karşılamalı · En az biri yeterli ("olmamalı" beklentilerinde etkisizdir: tek bir servis bile kuralı bozar) |
+| Karşılanmazsa | Riskli say · Yalnızca uyarı ver |
+
+"Olmamalı" beklentilerinde adın başka bir servisin adında geçmesi yetmez, adın tamamı (servis adı veya görünen ad) eşleşmelidir: yasaklanan `Zabbix Agent`, `Zabbix Agent 2` için alarm üretmez.
+
+**BitLocker kuralları** (*Güvenlik Politikası*): kontrolü tümüyle kapatma, kabul edilen şifreleme yöntemleri, yalnızca Windows sürücüsünü denetleme, muaf bilgisayar modelleri ve beş sorun türünün her biri (şifrelenmemiş, kabul edilmeyen yöntem, koruma askıda, şifreleme tamamlanmamış, bilgi okunamıyor) için *Riskli say / Yalnızca uyarı ver / Yok say*.
+
+**İstisnalar** (*Güvenlik Politikası* veya makine detayındaki *İstisna ekle*): bir kontrolü belirli makinelerde kapatır ya da uyarıya düşürür.
+
+- Kapsam tek makine ya da makine adı, domain/çalışma grubu veya model desenidir (`IST-LAB-*`; `*` herhangi bir metin, `?` tek karakter). Bütün makineleri kapsayan desen kabul edilmez.
+- Gerekçe zorunludur; kaydeden yönetici ve zaman saklanır. Bitiş günü verilirse istisna o günün sonunda kendiliğinden kalkar.
+- Birden çok istisna eşleşirse "Yok say", "Yalnızca uyarı ver"den önce gelir.
+- Ajana istisna listesi ve gerekçeler gönderilmez; yalnızca o makine için hesaplanmış kurallar gider. Tray simgesi bu yüzden konsolla aynı sonucu gösterir.
+
+**Etkiyi önizle** düğmesi taslağı kaydetmeden bütün makinelerin son raporuna uygular ve durumu değişecek makineleri gösterir.
+
+1.6.0 ve daha eski ajanlar yeni kuralları bilmez. Konsoldaki sonuç bu makinelerde de doğrudur, ancak tray simgesi eski kurala göre kalır; ajanları da 1.7.0'a güncelleyin.
+
+Servis adları ve görünen adlar büyük/küçük harf duyarsız karşılaştırılır; noktalama ve boşluk farkları normalize edilir. Eşleşme en güçlüden en zayıfa aranır: birebir servis adı, birebir görünen ad, noktalama/boşluk farkı gözetmeyen eşitlik, en son (8+ karakterli adlarda) içerme; aynı düzeydeki adaylar arasında çalışan servis tercih edilir. Servis bulunamazsa **Bulunamadı**, bulunup çalışmıyorsa **Çalışmıyor** gösterilir.
 
 #### Varsayılan Ürünler
 
@@ -272,10 +318,10 @@ Bu liste yönetim konsolundaki **Ürün Tanımları** ekranından değiştirileb
 - Önce WMI (`Win32_EncryptableVolume`) okunur: şifreleme yöntemi (`GetEncryptionMethod`), koruma durumu (`GetProtectionStatus`) ve dönüştürme durumu (`GetConversionStatus`). WMI sorguları 20 saniye zaman aşımına sahiptir.
 - WMI `N/A` / `Unknown` dönerse ve süreç yönetici ise `manage-bde -status` fallback'i kullanılır (5 saniye zaman aşımı; İngilizce ve Türkçe çıktı ayrıştırılır).
 - Standart kullanıcı oturumunda `manage-bde` çalıştırılmaz; okunamayan diskler için `%PROGRAMDATA%\BerTool\bitlocker-cache.json` cache'i kullanılır. Doğrudan okunan sonuç (örneğin gerçek "şifresiz") cache'le ezilmez. 7 günden eski cache kullanılmaz.
-- Sağlıklı disk: yöntem `XTS-AES-256` **ve** koruma açık **ve** şifreleme tamamlanmış. `AES-CBC-*`, donanım şifreleme ve `N/A` (şifresiz) "XTS-AES-256 dışındaki şifreleme" riskidir; koruması askıya alınmış (`Suspend-BitLocker`) disk "BitLocker koruması askıya alınmış veya kapalı", şifrelenmekte veya şifresi çözülmekte olan disk "BitLocker şifrelemesi tamamlanmamış" riskidir; okunamayan disk "BitLocker bilgisi okunamadı" olarak raporlanır.
+- Varsayılan politikada sağlıklı disk: yöntem `XTS-AES-256` **ve** koruma açık **ve** şifreleme tamamlanmış. `N/A` (şifresiz) "BitLocker ile şifrelenmemiş disk", `AES-CBC-*` ve donanım şifreleme "BitLocker şifreleme yöntemi kabul edilmiyor" riskidir; koruması askıya alınmış (`Suspend-BitLocker`) disk "BitLocker koruması askıya alınmış veya kapalı", şifrelenmekte veya şifresi çözülmekte olan disk "BitLocker şifrelemesi tamamlanmamış" riskidir; okunamayan disk "BitLocker bilgisi okunamadı" olarak raporlanır.
 - Koruma ve dönüştürme bilgisini göndermeyen eski ajanlar (1.5.0 ve öncesi) yalnızca yönteme göre değerlendirilir.
 - Sunucu BitLocker riskini raporlanan birimlerden kendisi hesaplar; ajanın kendi risk metnine ve sağlık bayrağına güvenmez.
-- Model `VMware` içeriyorsa BitLocker kontrolü devre dışıdır.
+- Muaf modeller (varsayılan: `VMware`) konsoldaki *Güvenlik Politikası* ekranından değiştirilir.
 
 Cache şu durumlarda güncellenir:
 
@@ -315,7 +361,7 @@ Her iki taraf da Inno Setup ile **EXE** kurulum dosyası olarak üretilir. Sunuc
 
 ### Gereksinimler
 
-- Windows / Linux (x64) veya .NET 8 destekleyen başka bir platform
+- Windows / Linux (x64) veya .NET 10 destekleyen başka bir platform
 - Derleme için .NET 10 SDK
 - Üretimde HTTPS sertifikası ve güvenlik duvarı
 
@@ -355,11 +401,11 @@ dotnet publish "src\BerTool.Server\BerTool.Server.csproj" -c Release -r win-x64 
 Kurulum parametreleri:
 
 ```cmd
-BerTool.Server.Setup-1.6.0.exe /PORT=5081 /BIND=127.0.0.1
-BerTool.Server.Setup-1.6.0.exe /URLS="https://0.0.0.0:5443"
-BerTool.Server.Setup-1.6.0.exe /DATADIR="C:\BerToolData"
-BerTool.Server.Setup-1.6.0.exe /FORCECONFIG=1
-BerTool.Server.Setup-1.6.0.exe /SILENT
+BerTool.Server.Setup-1.7.0.exe /PORT=5081 /BIND=127.0.0.1
+BerTool.Server.Setup-1.7.0.exe /URLS="https://0.0.0.0:5443"
+BerTool.Server.Setup-1.7.0.exe /DATADIR="C:\BerToolData"
+BerTool.Server.Setup-1.7.0.exe /FORCECONFIG=1
+BerTool.Server.Setup-1.7.0.exe /SILENT
 ```
 
 `/FORCECONFIG=1` verilmezse mevcut `appsettings.json`,
@@ -371,7 +417,7 @@ yönetildiği için güncelleme sırasında ayrıca parametre gerekmez.
 Eski portable (ZIP) kurulumdan geçişte veri dizinini açıkça verin:
 
 ```cmd
-BerTool.Server.Setup-1.6.0.exe /DATADIR="C:\Eski\Sunucu\data" /FORCECONFIG=1
+BerTool.Server.Setup-1.7.0.exe /DATADIR="C:\Eski\Sunucu\data" /FORCECONFIG=1
 ```
 
 Yerel olmayan bir `BIND` adresi verildiğinde kurulum varsayılan olarak
@@ -478,7 +524,7 @@ Konsoldaki form:
 
 - **Bağlantıyı test et:** Kaydedilmemiş form değerleriyle hizmet hesabı bind'ini, `BaseDn` erişimini ve yönetici grubunu doğrular.
 - **AD ayarlarını kaydet:** Ayarları doğrular ve anında etkinleştirir. Hatalı yapılandırma kaydedilmez.
-- **Hizmet hesabı parolası:** İstemciye hiçbir zaman geri gönderilmez. Alan boş bırakılırsa kayıtlı parola korunur; yeni parola girilirse Data Protection ile şifrelenerek saklanır.
+- **Hizmet hesabı parolası:** İstemciye hiçbir zaman geri gönderilmez. Alan boş bırakılırsa kayıtlı parola korunur; yeni parola girilirse Data Protection ile şifrelenerek saklanır. Sunucu, port, şifreleme veya hizmet hesabı değiştirildiğinde parola yeniden girilmelidir; aksi halde kayıtlı parola başka bir sunucuya gönderilebilirdi.
 - **Yerel yedek giriş:** AD kesintisinde yerel yönetici hesabıyla girişe izin verir. Kapalıyken yalnızca AD kullanılabilir.
 
 `appsettings.json` yalnızca başlangıç değerlerini sağlar. Veri dizininde daha önce kaydedilmiş AD ayarı varsa dosya değerleri ezilmez; ilk geçişte `appsettings.json` değerleri bir kez okunur.
@@ -524,7 +570,7 @@ Notlar:
 
 ```text
 data/
-  server.json          Yönetici özeti, ürünler, ayarlar, AD ayarları (parola şifreli), oturum sürümü
+  server.json          Yönetici özeti, ürünler, politika, ayarlar, AD ayarları (parola şifreli), oturum sürümü
   server.json.bak      server.json'ın son kaydedilen içeriğinin kopyası (otomatik)
   machines/<id>.json   Makine özeti + rapor geçmişi
   keys/                ASP.NET Core Data Protection anahtarları
@@ -539,10 +585,11 @@ data/
 
 ### Yönetim Konsolu
 
-- **Genel Bakış:** toplam/sağlıklı/riskli/çevrimdışı sayaçları, 30 saniyelik otomatik yenileme, durum sekmeleri.
+- **Genel Bakış:** toplam/sağlıklı/riskli/çevrimdışı sayaçları, 30 saniyelik otomatik yenileme, durum sekmeleri (riskli, uyarılı, sağlıklı, çevrimdışı).
 - **Filtreler:** makine/kullanıcı/IP/model/risk nedeni arama, ürün seçimi, ürün durumu (sorunlu/sağlıklı), sayfalama.
 - **Makine Detayı:** donanım, IP'ler, ağ kalitesi, risk nedenleri, ürün durumları, tüm Windows servisleri (aranabilir), rapor geçmişi.
-- **Ürün Tanımları:** ürün adı, servis listesi, eşleşme modu, sıralama, aktiflik; ekleme/düzenleme/silme.
+- **Ürün Tanımları:** ürün adı, servis listesi, beklenen durum, karşılanmadığında riskli/uyarı, sıralama, aktiflik; ekleme/düzenleme/silme ve etki önizlemesi.
+- **Güvenlik Politikası:** BitLocker kuralları, istisnalar ve etki önizlemesi; bkz. [Güvenlik politikası](#güvenlik-politikası). API: `GET /api/admin/policy`, `PUT /api/admin/policy/bitlocker`, `POST /api/admin/policy/preview`, `POST|PUT|DELETE /api/admin/policy/exceptions[/{id}]`.
 - **Sunucu Ayarları:** rapor aralığı (30-86400 sn), çevrimdışı eşiği (1-2880 dk, rapor aralığından en az 1 dk uzun), geçmiş limiti (5-500); değişiklikler ajanlara en geç 45 saniyede ulaşır.
 - **Active Directory:** LDAPS/StartTLS bağlantı durumu, düzenlenebilir AD formu, taslak bağlantı testi ve güvenlik uyarıları. Hizmet hesabı parolası yalnızca yazılabilir; istemciye geri gönderilmez. AD oturumunda yerel şifre formu gizlenir.
 - **Ajan API Anahtarı:** yenileme. Varsayılan olarak eski anahtar **7 gün** daha geçerli kalır; bu sürede ajanların `agent-settings.json` dosyası yeni anahtarla güncellenir (ör. istemci kurulumunu `/SERVERURL` ve `/APIKEY` ile yeniden çalıştırarak). Geçiş süresi içinde anahtar tekrar yenilenirse (ör. yeni anahtar kopyalanmadan kaybolduysa) önceki anahtarlar kendi bitişlerine kadar geçerli kalır; en fazla 3 önceki anahtar tutulur. Hâlâ eski anahtarla raporlayan makineler listede ve detayda "eski anahtar" olarak işaretlenir, ayarlar ekranında sayıları ve bitiş zamanları görünür; **Eski anahtarı şimdi iptal et** ile süre beklenmeden kapatılır. Anahtar sızdıysa *Eski anahtar 7 gün daha geçerli kalsın* seçeneği kapatılır; güncel ve geçiş süresindeki tüm önceki anahtarlar anında geçersiz olur (konsol, etkilenecek makine sayısını onaydan önce gösterir). API: `POST /api/admin/agent-key/rotate` gövdesiz çağrılırsa eski anahtarlar hemen geçersiz olur (önceki sürümlerle uyumlu); `application/json` gövdesi `{"keepPreviousKey": true, "graceHours": 168}` ile geçiş süresi verilir (1-720 saat; JSON olmayan gövde 415 döner). `DELETE /api/admin/agent-key/previous` geçiş süresindeki anahtarları iptal eder.
@@ -617,6 +664,7 @@ BerToolSetup.exe /AGENTSETTINGSFILE="C:\Temp\agent-settings.json"
 - Parametreler dosyalar kopyalanmadan önce doğrulanır. Hatalı parametrede kurulum **hiçbir şey değiştirmeden çıkış kodu 7** ile durur ve hata `/LOG` dosyasına yazılır. Inno Setup bu hatayı `/SILENT` ve `/VERYSILENT` kipinde de bir pencereyle gösterir; gözetimsiz dağıtımda (SCCM, Intune) pencere açılmadan çıkış kodu 7 dönmesi için **`/SUPPRESSMSGBOXES`** de verin.
 - Ayar dosyası ajan başlamadan yazılır; temiz kurulumda ajan ilk açılışta sunucuya raporlar.
 - Parametre verilmezse mevcut `agent-settings.json` korunur; ajan yerel modda çalışır.
+- İlk kurulumda klasörde yönetici olmayan birinin bıraktığı `agent-settings.json` varsa kullanılmaz, `agent-settings.json.guvenilmeyen` adıyla ayrılır.
 - Yazılan dosyanın izinleri: SYSTEM ve Administrators tam yetki, Users yalnızca okuma. Kalıtım kaldırılır.
 - API anahtarı komut satırında süreç listesine/loglara yansıyabilir. Üretimde `/AGENTSETTINGSFILE` veya güvenli bir dağıtım aracı tercih edin.
 
@@ -641,6 +689,7 @@ BerToolSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://be
 - `%PROGRAMDATA%\BerTool` altındaki `agent-settings.json` ve BitLocker cache'i **korunur**; ayrıca `%PROGRAMDATA%\BerToolUninstallBackup` altına yedeklenir ve yeniden kurulumda geri yüklenir.
 - Program Files altındaki uygulama klasörü kaldırılır.
 - İstemci ve sunucu aynı makinede kurulu olabilir. İstemci kaldırması yalnızca istemciye ait kısayolları siler; sunucunun `BerTool Sunucu.lnk` başlangıç kısayoluna dokunmaz.
+- Yedek klasörü yalnızca SYSTEM/Administrators tarafından yazılabilir; yeniden kurulumda yalnızca bu hesapların oluşturduğu yedek geri yüklenir.
 - Ayar dosyalarını da silmek istiyorsanız kaldırma sonrasında `%PROGRAMDATA%\BerTool` ve `%PROGRAMDATA%\BerToolUninstallBackup` klasörlerini elle silin.
 
 ## Komut Satırı Modları
@@ -659,7 +708,7 @@ BerToolSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://be
 
 ## Güvenlik Modeli
 
-- Yönetici şifresi PBKDF2-SHA256 (210.000 iterasyon, 16 bayt salt) ile saklanır; bozuk/aykırı iterasyon değerleri reddedilir.
+- Yönetici şifresi PBKDF2-SHA256 (600.000 iterasyon, 16 bayt salt) ile saklanır; eski özetler ilk başarılı girişte yükseltilir; bozuk/aykırı iterasyon değerleri reddedilir.
 - Ajan API anahtarı yalnızca SHA-256 özeti olarak saklanır; karşılaştırma sabit zamanlıdır.
 - Active Directory için LDAPS veya StartTLS önerilir; şifresiz LDAP varsayılan olarak kapalıdır ve yalnızca yapılandırma dosyasından açılabilir.
 - AD hizmet hesabı yalnızca okuma yetkisiyle çalıştırılmalıdır. Bağlantı parolası istemciye hiçbir zaman döndürülmez ve `server.json` içinde Data Protection ile şifrelenmiş olarak tutulur.
@@ -667,7 +716,7 @@ BerToolSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://be
 - Yönetici oturumu `HttpOnly`, `SameSite=Strict` cookie kullanır; HTTPS'te `Secure` olur.
 - Yerel olmayan istemcilerden gelen HTTP istekleri varsayılan olarak reddedilir; yalnızca loopback ve `/healthz` HTTP kullanabilir. Ters proxy arkasında `TrustedProxies` tanımlanmalıdır.
 - Host başlığı doğrulanır; genel DNS adı kullanılıyorsa `AllowedHosts` listesine eklenmelidir.
-- Şifre değişikliği oturum sürümünü artırır ve diğer oturumları geçersiz kılar.
+- Şifre değişikliği oturum sürümünü artırır ve diğer oturumları geçersiz kılar. Çıkış yapılan oturumun çerezi sunucuda da geçersiz olur.
 - Giriş uç noktası IP başına dakikada 10 deneme ile sınırlandırılır; ayrıca hesap/IP bazlı kısa süreli kilit uygulanır.
 - AD bağlantı testi IP başına dakikada 8 deneme ile sınırlandırılır.
 - Güvenlik başlıkları: CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, kısıtlı izinler, HSTS (HTTPS).
@@ -675,7 +724,8 @@ BerToolSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SERVERURL="https://be
 - Ajan rapor gövdesi 2 MB ile sınırlıdır; makine kimliği ve alanlar sunucuda doğrulanır/temizlenir. Kontrol ve çift yönlü metin karakterleri temizlenir, IP adresleri ve sürücü harfleri doğrulanır.
 - Ajan yalnızca HTTPS ile uzak sunucuya bağlanır; HTTP yalnızca loopback için geçerlidir. Yönlendirmeler kapalıdır ve sunucu hata mesajları loglanmadan önce temizlenir.
 - CSV çıktısında formül enjeksiyonu (`=`, `+`, `-`, `@`) etkisizleştirilir.
-- İlk kurulum kimlik bilgileri dosyası yalnızca bir kez üretilir; güvenli yere taşınıp silinmelidir.
+- İlk kurulum kimlik bilgileri dosyası yalnızca bir kez üretilir; bilgiler kaydedildikten sonra *Sunucu Ayarları* ekranındaki uyarıdan silinebilir.
+- **Bilinen sınır:** ajan API anahtarı bütün makinelerde ortaktır ve ajan kullanıcı oturumunda çalıştığı için o makinedeki kullanıcı tarafından okunabilir. Anahtarı bilen biri herhangi bir makine adına rapor gönderebilir; konsola veya diğer makinelerin verisine erişemez.
 - Ajan ayar dosyası ve BitLocker cache'i SYSTEM/Administrators yazabilir, Users okuyabilir olacak şekilde sıkılaştırılır.
 
 ## Gereksinimler
