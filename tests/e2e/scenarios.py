@@ -186,8 +186,11 @@ class Env:
         client = Client(self.base)
         return client.call('POST', '/api/agent/report', report, headers={'X-BerTool-Api-Key': key or self.api_key}, origin=False)
 
-    def agent_config(self, key=None):
-        return Client(self.base).call('GET', '/api/agent/config', headers={'X-BerTool-Api-Key': key or self.api_key}, origin=False)
+    def agent_config(self, key=None, machine_id=None):
+        headers = {'X-BerTool-Api-Key': key or self.api_key}
+        if machine_id:
+            headers['X-BerTool-Machine-Id'] = machine_id  # 1.7.0+ ajanlar gönderir
+        return Client(self.base).call('GET', '/api/agent/config', headers=headers, origin=False)
 
     def settings(self):
         return self.admin_client().call('GET', '/api/admin/settings')[1]
@@ -691,6 +694,220 @@ def uc17(r, env, agent):
     r.check('AD kapatıldı', st == 200 and not body.get('enabled'), body)
 
 
+def machine_id_of(name):
+    return hashlib.sha256(name.encode('utf-8')).hexdigest()
+
+
+def product_body(product, **changes):
+    body = {key: product[key] for key in ('displayName', 'serviceNames', 'matchMode', 'expectation', 'severity', 'enabled', 'sortOrder')}
+    body.update(changes)
+    return body
+
+
+def check_agent_agrees(r, agent, detail, label):
+    """Ajanın kendi hesapladığı risk nedenleri konsoldakiyle aynı olmalıdır."""
+    if agent.live:
+        own, console = sorted(detail['latestReport']['riskReasons']), sorted(detail['summary']['riskReasons'])
+        r.check(f'{label}: ajandaki sonuç konsoldakiyle aynı', own == console, (own, console))
+
+
+def uc18(r, env, agent):
+    admin = env.admin_client()
+    names = ['E2E-POL-GUCLU', 'E2E-POL-ZAYIF', 'E2E-POL-SIFRESIZ']
+    for name, method in zip(names, ('XTS-AES-256', 'AES-CBC-128', 'N/A')):
+        env.post_report(synthetic_report(name, bitlocker=method))
+    statuses = lambda: [env.detail(machine_id_of(name))['summary']['status'] for name in names]
+
+    st, policy = admin.call('GET', '/api/admin/policy')
+    original = policy['bitLocker']
+    r.check('varsayılan kural eski davranışla aynı (yalnızca XTS-AES-256, hepsi riskli)',
+            st == 200 and original['enabled'] and original['acceptedMethods'] == ['XTS-AES-256']
+            and all(value == 'risk' for key, value in original.items() if key.endswith('Severity')), original)
+    r.check('zayıf yöntem ve şifresiz disk riskli', statuses() == ['healthy', 'risky', 'risky'], statuses())
+
+    relaxed = dict(original, acceptedMethods=['XTS-AES-256', 'AES-CBC-128'], unencryptedSeverity='warning')
+    st, preview = admin.call('POST', '/api/admin/policy/preview', {'bitLocker': relaxed})
+    r.check('önizleme sağlıklı olacak makineleri gösteriyor',
+            st == 200 and set(names[1:]) <= set(preview['becomesHealthy']) and preview['becomesRiskyCount'] == 0, preview)
+    r.check('önizleme hiçbir şeyi kaydetmedi',
+            admin.call('GET', '/api/admin/policy')[1]['bitLocker'] == original and statuses() == ['healthy', 'risky', 'risky'])
+
+    st, saved = admin.call('PUT', '/api/admin/policy/bitlocker', relaxed)
+    r.check('kural kaydedildi, sürüm arttı', st == 200 and saved['configVersion'] == policy['configVersion'] + 1, (st, saved))
+    r.check('makineler yeni rapor beklemeden yeniden değerlendirildi', statuses() == ['healthy'] * 3, statuses())
+    summary = env.detail(machine_id_of(names[2]))['summary']
+    r.check('uyarıya düşürülen sorun kayboldu değil, uyarı olarak görünüyor',
+            summary['riskReasons'] == [] and any('şifrelenmemiş' in text for text in summary['warnings']), summary)
+    listed = admin.call('GET', '/api/admin/dashboard?status=warning&pageSize=100')[1]
+    r.check('"Uyarılı" sekmesi yalnızca uyarılı makineleri listeliyor',
+            names[2] in [m['machineName'] for m in listed['machines']] and names[0] not in [m['machineName'] for m in listed['machines']],
+            [m['machineName'] for m in listed['machines']])
+    again = admin.call('PUT', '/api/admin/policy/bitlocker', relaxed)[1]
+    r.check('değişiklik olmadan kaydetmek sürümü artırmaz', again['configVersion'] == saved['configVersion'], again['configVersion'])
+
+    _, detail, _ = change_and_reflect(r, env, agent, 'BitLocker kontrolünü kapatma', lambda: admin.call(
+        'PUT', '/api/admin/policy/bitlocker', dict(original, enabled=False)), env.args.timeout)
+    r.check('BitLocker kapalıyken makinede BitLocker risk nedeni yok',
+            not any('BitLocker' in text for text in detail['summary']['riskReasons'] + detail['summary']['warnings']), detail['summary'])
+    check_agent_agrees(r, agent, detail, 'BitLocker kapalı')
+    r.check('ajan yapılandırması BitLocker kapalı bilgisini taşıyor',
+            env.agent_config(machine_id=agent.machine_id)[1]['bitLocker']['enabled'] is False)
+
+    for body, label in ((dict(original, acceptedMethods=[]), 'yöntem seçilmeden'), (dict(original, acceptedMethods=['ROT13']), 'bilinmeyen yöntemle')):
+        st, answer = admin.call('PUT', '/api/admin/policy/bitlocker', body)
+        r.check(f'{label} kaydetme reddedilir (400)', st == 400, (st, answer))
+
+    _, detail, _ = change_and_reflect(r, env, agent, 'kuralları geri alma', lambda: admin.call(
+        'PUT', '/api/admin/policy/bitlocker', original), env.args.timeout)
+    check_agent_agrees(r, agent, detail, 'varsayılan kurallar')
+    for name in names:
+        admin.call('DELETE', '/api/admin/machines/' + machine_id_of(name))
+
+
+def uc19(r, env, agent):
+    admin = env.admin_client()
+    timeout = env.args.timeout
+    st, product = admin.call('POST', '/api/admin/products', {
+        'displayName': 'E2E Yasaklı Servis', 'serviceNames': [RUNNING_SERVICE], 'matchMode': 'all', 'enabled': True,
+        'sortOrder': 5, 'expectation': 'notInstalled', 'severity': 'warning'})
+    pid = product['id']
+    path = f'/api/admin/products/{pid}'
+    r.check('beklenti ve etki kaydedildi', st in (200, 201) and product['expectation'] == 'notInstalled' and product['severity'] == 'warning', (st, product))
+
+    detail = env.detail(agent.machine_id)
+    status = product_status(detail, pid)
+    r.check('bulunmaması gereken servis uyarı veriyor, risk nedeni olmuyor',
+            status['level'] == 'warning' and any('E2E Yasaklı Servis' in text for text in detail['summary']['warnings'])
+            and not any('E2E Yasaklı Servis' in text for text in detail['summary']['riskReasons']), detail['summary'])
+
+    st, preview = admin.call('POST', '/api/admin/policy/preview', {'productId': pid, 'product': product_body(product, severity='risk')})
+    r.check('ürün değişikliğinin etkisi önizlenebiliyor', st == 200 and preview['affectedCount'] >= 1, (st, preview))
+
+    _, detail, _ = change_and_reflect(r, env, agent, 'yasaklı servisi riskli sayma',
+                                      lambda: admin.call('PUT', path, product_body(product, severity='risk')), timeout)
+    r.check('makine riskli ve neden ürünü içeriyor',
+            detail['summary']['status'] == 'risky' and any('E2E Yasaklı Servis' in text for text in detail['summary']['riskReasons']), detail['summary'])
+    check_agent_agrees(r, agent, detail, 'yasaklı servis')
+
+    for expectation, service, level in (('notRunning', RUNNING_SERVICE, 'risk'), ('notRunning', MISSING_SERVICE, 'ok'),
+                                        ('installed', RUNNING_SERVICE, 'ok'), ('installed', MISSING_SERVICE, 'risk'),
+                                        ('notInstalled', MISSING_SERVICE, 'ok')):
+        admin.call('PUT', path, product_body(product, expectation=expectation, serviceNames=[service], severity='risk'))
+        status = product_status(env.detail(agent.machine_id), pid)
+        r.check(f'{expectation} + {"var olan" if service == RUNNING_SERVICE else "olmayan"} servis → {level}', status and status['level'] == level, status)
+
+    # 1.6.0 konsolu/betikleri yeni alanları göndermez; kayıtlı değer korunmalı.
+    legacy = {key: product[key] for key in ('displayName', 'serviceNames', 'matchMode', 'enabled', 'sortOrder')}
+    st, body = admin.call('PUT', path, legacy)
+    r.check('yeni alanları göndermeyen istemci kuralı bozmaz', st == 200 and body['expectation'] == 'notInstalled' and body['severity'] == 'risk', (st, body))
+    st, config = env.agent_config()
+    r.check('eski ajan bilmediği kuralı almaz (yanlış risk göstermez)', st == 200 and all(p['id'] != pid for p in config['products']), config)
+    st, config = env.agent_config(machine_id=agent.machine_id)
+    r.check('yeni ajan kuralı alır', any(p['id'] == pid and p['expectation'] == 'notInstalled' for p in config['products']), config)
+
+    change_and_reflect(r, env, agent, 'ürünü silme', lambda: admin.call('DELETE', path), timeout)
+
+
+def uc20(r, env, agent):
+    admin = env.admin_client()
+    timeout = env.args.timeout
+    base = '/api/admin/policy/exceptions'
+    product = admin.call('POST', '/api/admin/products', {
+        'displayName': 'E2E İstisna Ürünü', 'serviceNames': [MISSING_SERVICE], 'matchMode': 'all', 'enabled': True, 'sortOrder': 5})[1]
+    target = f'product:{product["id"]}'
+    lab, office = 'E2E-LAB-01', 'E2E-OFIS-01'
+    env.post_report(synthetic_report(lab))
+    env.post_report(synthetic_report(office))
+    status = lambda name: env.detail(machine_id_of(name))['summary']['status']
+    r.check('istisnadan önce iki makine de riskli', status(lab) == status(office) == 'risky', (status(lab), status(office)))
+
+    draft = {'scope': 'machineName', 'pattern': 'e2e-lab-*', 'targets': [target], 'effect': 'ignore', 'reason': 'e2e laboratuvarı'}
+    st, preview = admin.call('POST', '/api/admin/policy/preview', {'exception': draft})
+    r.check('istisna önizlemesi yalnızca desenle eşleşen makineyi gösteriyor', st == 200 and preview['becomesHealthy'] == [lab], (st, preview))
+    st, policy = admin.call('POST', base, draft)
+    created = policy['exceptions'][0]
+    r.check('istisna eklendi; eşleşen makine sayısı ve ekleyen görünüyor',
+            st == 200 and created['matchingMachineCount'] == 1 and created['updatedBy'] == 'admin', (st, policy))
+    r.check('istisna yalnızca eşleşen makineyi etkiliyor', (status(lab), status(office)) == ('healthy', 'risky'), (status(lab), status(office)))
+    detail = env.detail(machine_id_of(lab))
+    r.check('makine ayrıntısı uygulanan istisnayı gösteriyor', [e['id'] for e in detail['exceptions']] == [created['id']], detail['exceptions'])
+
+    st, policy = admin.call('PUT', f'{base}/{created["id"]}', dict(draft, effect='warning', pattern='E2E-*'))
+    summary = env.detail(machine_id_of(office))['summary']
+    r.check('etki uyarıya çevrilince makine sağlıklı ama uyarılı', st == 200 and summary['status'] == 'healthy' and summary['warnings'], summary)
+
+    expired = dict(draft, expiresUtc='2020-01-01T00:00:00Z')
+    invalid = [('geçmiş bitiş tarihi', expired), ('gerekçesiz', dict(draft, reason=' ')), ('hedefsiz', dict(draft, targets=[])),
+               ('bütün makineleri kapsayan desen', dict(draft, pattern='*')), ('bilinmeyen kontrol', dict(draft, targets=['product:yok'])),
+               ('bilinmeyen makine', dict(draft, scope='machine', pattern='0' * 64))]
+    for label, body in invalid:
+        st, answer = admin.call('POST', base, body)
+        r.check(f'{label} reddedilir (400)', st == 400, (st, answer))
+
+    soon = (dt.datetime.fromtimestamp(server_now(env), dt.timezone.utc) + dt.timedelta(seconds=4)).isoformat()
+    admin.call('PUT', f'{base}/{created["id"]}', dict(draft, expiresUtc=soon))
+    before_expiry = status(lab)
+    time.sleep(5)
+    view = [e for e in admin.call('GET', '/api/admin/policy')[1]['exceptions'] if e['id'] == created['id']][0]
+    r.check('süresi dolan istisna kendiliğinden kalkıyor', (before_expiry, status(lab)) == ('healthy', 'risky') and view['expired'], (before_expiry, status(lab), view))
+
+    # Ajanın kendi makinesine istisna: tray de aynı sonucu göstermeli.
+    _, detail, _ = change_and_reflect(r, env, agent, 'tek makine istisnası', lambda: admin.call('POST', base, {
+        'scope': 'machine', 'pattern': agent.machine_id, 'targets': ['*'], 'effect': 'ignore', 'reason': 'e2e tek makine'}), timeout)
+    r.check('tüm kontrolleri kapatan istisnayla makine sağlıklı', detail['summary']['status'] == 'healthy' and detail['summary']['hasExceptions'], detail['summary'])
+    check_agent_agrees(r, agent, detail, 'istisna')
+    config = env.agent_config(machine_id=agent.machine_id)[1]
+    r.check('ajana yalnızca kendi sonucu gidiyor, istisna listesi ve gerekçeler gitmiyor',
+            config['products'] == [] and 'e2e tek makine' not in json.dumps(config, ensure_ascii=False), config)
+
+    admin.call('DELETE', f'/api/admin/products/{product["id"]}')
+    remaining = admin.call('GET', '/api/admin/policy')[1]['exceptions']
+    r.check('silinen ürünün istisnası da temizleniyor', all(e['id'] != created['id'] for e in remaining), remaining)
+
+    def remove_all():
+        for item in remaining:
+            admin.call('DELETE', f'{base}/{item["id"]}')
+    change_and_reflect(r, env, agent, 'istisnaları silme', remove_all, timeout)
+    st, _ = admin.call('DELETE', f'{base}/{created["id"]}')
+    r.check('olmayan istisnayı silme 404', st == 404, st)
+    for name in (lab, office):
+        admin.call('DELETE', '/api/admin/machines/' + machine_id_of(name))
+
+
+def uc21(r, env, agent):
+    admin = env.admin_client()
+
+    # Çıkıştan önce kopyalanmış çerez çıkıştan sonra işe yaramamalı.
+    client, st, _ = login(env.base, 'admin', env.password)
+    cookie = '; '.join(f'{c.name}={c.value}' for c in client.jar)
+    copied = lambda: Client(env.base).call('GET', '/api/admin/dashboard', headers={'Cookie': cookie})[0]
+    before = copied()
+    st, _ = client.call('POST', '/api/admin/logout')
+    r.check('çıkış yapılan oturumun kopyalanmış çerezi reddedilir (401)', before == 200 and st == 200 and copied() == 401, (before, st, copied()))
+    r.check('diğer oturum açık kalır', admin.call('GET', '/api/admin/dashboard')[0] == 200)
+
+    # Kayıtlı AD parolası, sunucu adresi değiştirilerek başka yere gönderilememeli.
+    ad = {'enabled': False, 'host': 'dc.e2e.invalid', 'port': 636, 'useSsl': True, 'useStartTls': False, 'ignoreCertificateErrors': False,
+          'allowInsecureLdap': False, 'baseDn': 'DC=e2e,DC=invalid', 'bindDn': 'CN=svc,DC=e2e,DC=invalid', 'bindPassword': 'E2E-Gizli-1',
+          'adminGroup': 'CN=Adm,DC=e2e,DC=invalid', 'allowLocalFallback': True, 'timeoutSeconds': 2}
+    st, body = admin.call('PUT', '/api/admin/ad', ad)
+    r.check('AD ayarları kaydedildi, parola yanıtta yok', st == 200 and 'E2E-Gizli-1' not in json.dumps(body), (st, body))
+    for method, path in (('POST', '/api/admin/ad/test'), ('PUT', '/api/admin/ad')):
+        st, body = admin.call(method, path, dict(ad, enabled=True, host='127.0.0.1', bindPassword=''))
+        text = json.dumps(body, ensure_ascii=False)
+        r.check(f'sunucu değişince parola yeniden istenir ({method} {path})', (st == 400 or body.get('success') is False) and 'parola' in text.lower(), (st, body))
+    st, body = admin.call('PUT', '/api/admin/ad', dict(ad, bindPassword='', timeoutSeconds=3))
+    r.check('sunucu değişmeden parola boş bırakılabilir', st == 200, (st, body))
+    admin.call('PUT', '/api/admin/ad', dict(ad, host='', baseDn='', bindDn='', bindPassword='', adminGroup=''))
+
+    # İlk kurulum dosyası konsoldan silinebilmeli (diğer senaryolar dosyayı baştan okudu).
+    if env.settings().get('bootstrapCredentialsPresent'):
+        st, _ = admin.call('DELETE', '/api/admin/bootstrap-credentials')
+        r.check('ilk kurulum bilgileri dosyası silindi', st == 200 and not env.settings()['bootstrapCredentialsPresent'], st)
+        if env.args.credentials:
+            r.check('dosya diskte de yok', not os.path.exists(os.path.expandvars(env.args.credentials)))
+
+
 # ---------------------------------------------------------------------------
 
 
@@ -713,6 +930,7 @@ def main():
     parser.add_argument('--ad', help='AD senaryosu için JSON ayarları (UC-17)')
     parser.add_argument('--expect-version')
     parser.add_argument('--timeout', type=int, default=150, help='ajanın değişikliği yansıtması için en uzun bekleme (sn)')
+    parser.add_argument('--only', help='yalnızca bu senaryoları çalıştır, ör. UC-18,UC-20 (UC-01 ve UC-02 her zaman çalışır)')
     parser.add_argument('--output', default='e2e-results.json')
     args = parser.parse_args()
 
@@ -737,10 +955,17 @@ def main():
         ('UC-11..12', None, uc11_12, True),
         ('UC-13', 'Yönetici şifresini değiştirme', uc13, True),
         ('UC-14', 'Güvenlik kontrolleri', uc14, True),
+        ('UC-18', 'BitLocker kuralları ve etki önizlemesi', uc18, True),
+        ('UC-19', 'Ürün beklentisi ve uyarı/riskli ayrımı', uc19, True),
+        ('UC-20', 'Makine istisnaları', uc20, True),
         ('UC-15', 'Sunucu yeniden başlatma ve veri kalıcılığı', uc15, bool(args.server_restart_cmd)),
         ('UC-16', 'Ajan komut satırı kipleri ve tek örnek', uc16, agent.live),
         ('UC-17', 'Active Directory girişi', uc17, bool(args.ad)),
+        ('UC-21', 'Oturum, AD parolası ve ilk kurulum dosyası güvenliği', uc21, True),
     ]
+    if args.only:
+        wanted = {'UC-01', 'UC-02', *(code.strip().upper() for code in args.only.split(','))}
+        plan = [step for step in plan if step[0] in wanted]
 
     for code, title, func, enabled in plan:
         if title is not None:
