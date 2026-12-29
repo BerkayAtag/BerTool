@@ -37,11 +37,29 @@ python tests/e2e/scenarios.py --agent live `
 | UC-15 | Yeniden başlatma | Sunucu durdurulup başlatılır | Yönetici oturumu, ürünler, yapılandırma sürümü ve makineler korunur |
 | UC-16 | Ajan komut satırı | `--report-once`, yapılandırılmamış ajan, ikinci başlatma (`--show`) | Çıkış kodları 0 ve 2; ikinci başlatma çalışan ajandan durum penceresini açmasını ister; logda beklenmeyen hata yok |
 | UC-17 | Active Directory | LDAPS, iç içe grup, grup dışı kullanıcı, yerel yedek giriş | Bağlantı testi başarılı; parola istemciye dönmez; AD yöneticisi ve iç içe grup üyesi girer, giriş yanıtı AD kimliğini gösterir; grup dışı 403; yanlış parola 401; yerel yedek giriş çalışır |
+| UC-18 | BitLocker kuralları | Kabul edilen yöntem ve şiddet değiştirilir, kontrol kapatılıp geri açılır | Varsayılan kural 1.6.0 ile aynı sonucu verir; önizleme kaydetmeden doğru makineleri gösterir; kayıttan sonra makineler rapor beklemeden yeniden değerlendirilir; uyarıya düşen sorun *Uyarılı* sekmesinde görünür; geçersiz kural 400; ajanın hesapladığı neden konsolla aynı |
+| UC-19 | Ürün beklentisi | "Kurulu olmamalı", "çalışmamalı", "kurulu olması yeterli" ve uyarı/riskli ayrımı | Her beklenti var olan ve olmayan serviste doğru düzeyi verir; yeni alanları göndermeyen istemci kuralı bozmaz; eski ajan bilmediği kuralı almaz |
+| UC-20 | İstisnalar | Desenle ve tek makine için istisna, süre bitimi, ürün silme | Yalnızca eşleşen makineler etkilenir; geçersiz istisnalar 400; süresi dolan istisna kendiliğinden kalkar; ajana yalnızca kendi sonucu gider, istisna listesi gitmez |
+| UC-21 | Oturum ve parola güvenliği | Çıkıştan sonra kopyalanmış çerez, AD sunucusunu parola girmeden değiştirme, ilk kurulum dosyasını silme | Kopyalanmış çerez 401; kayıtlı AD parolası yeni adrese gönderilmez; dosya konsoldan silinir |
+
+Belirli senaryoları tek başına çalıştırmak için `--only UC-18,UC-20` verin
+(UC-01 ve UC-02 her zaman çalışır).
 
 Kurulum ve kaldırma senaryoları (yayıncı **Berkay Atağ**, `appwiz.cpl` simgesi,
-Başlat menüsü kısayolu, BitLocker görevi, kaldırmada ayarların korunması)
+Başlat menüsü kısayolu, BitLocker görevi, kaldırmada ayarların korunması,
+kurulumdan önce bırakılmış ayar dosyasının reddedilmesi, klasör izinleri)
 [`tests/Smoke.Installers.ps1`](../tests/Smoke.Installers.ps1) ile aynı CI
 çalışmasında doğrulanır.
+
+## Ek doğrulamalar (1.7.0)
+
+- **Birim testleri:** 177 test (63 yeni): politika ve istisna değerlendirmesi,
+  eski veri dosyasından geçiş, yeni ve eski ajana giden yapılandırma, AD parola
+  koruması, oturum iptali, şifre özeti yükseltme, `manage-bde` çıktısı.
+- **Konsol:** politika ekranı, istisna ve ürün formu, önizleme, kaydedilmemiş form
+  onayı; açık ve koyu temada, 1440 px ve 375 px genişlikte tarayıcıda denendi.
+- UC-17 (Active Directory) bu sürümde bir dizine karşı yeniden çalıştırılmadı;
+  parola koruması birim testleri ve UC-21 ile doğrulandı.
 
 ## Ek doğrulamalar (1.6.0)
 
