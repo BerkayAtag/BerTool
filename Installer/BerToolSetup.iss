@@ -1,5 +1,5 @@
 ﻿#define MyAppName "BerTool"
-#define MyAppVersion "1.6.0"
+#define MyAppVersion "1.7.0"
 #define MyAppPublisher "Berkay Atağ"
 #define MyAppExeName "BerTool.TrayAgent.exe"
 #define MyAppTaskName "BerTool BitLocker Cache"
@@ -34,7 +34,7 @@ MinVersion=10.0
 UsedUserAreasWarning=no
 CloseApplications=no
 RestartApplications=no
-VersionInfoVersion=1.6.0.0
+VersionInfoVersion=1.7.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Kurulum
 VersionInfoProductName={#MyAppName}
@@ -106,6 +106,9 @@ Type: dirifempty; Name: "{commonappdata}\BerToolUninstallBackup"
 
 [Code]
 function ValidateAgentParameters(): String; forward;
+
+function GetFileAttributesW(lpFileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
 
 // Sessiz kurulumda (/SUPPRESSMSGBOXES) gösterilmeyen, ama kurulum günlüğüne
 // (/LOG) her zaman yazılan hata bildirimi. Eskiden MsgBox kullanıldığından
@@ -320,31 +323,81 @@ begin
   end;
 end;
 
-procedure HardenAgentDataDirectory();
+// Komutu görünmez çalıştırır; yalnızca çıkış kodu 0 ise True döner.
+function RunSystemTool(const FileName, Arguments: string): Boolean;
 var
   ResultCode: Integer;
-  DataDirectory: string;
 begin
-  // %PROGRAMDATA%\BerTool, ProgramData'nın varsayılan izinlerini devralıyordu;
-  // standart kullanıcılar klasöre dosya oluşturabiliyor, örneğin sahte bir
-  // bitlocker-cache.json bırakabiliyordu. Klasör artık kurulumda her zaman
-  // SYSTEM/Administrators tam yetki, Users okuma olacak şekilde kilitlenir.
-  DataDirectory := ExpandConstant('{commonappdata}\BerTool');
-  ForceDirectories(DataDirectory);
+  Result :=
+    Exec(ExpandConstant('{sys}\') + FileName, Arguments, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and
+    (ResultCode = 0);
+end;
 
-  if (not Exec(
-        ExpandConstant('{sys}\icacls.exe'),
-        '"' + DataDirectory + '" /inheritance:r' +
-        ' /grant:r "*S-1-5-18:(OI)(CI)(F)"' +
-        ' "*S-1-5-32-544:(OI)(CI)(F)"' +
-        ' "*S-1-5-32-545:(OI)(CI)(RX)"',
-        '',
-        SW_HIDE,
-        ewWaitUntilTerminated,
-        ResultCode)) or (ResultCode <> 0) then
+function IsReparsePoint(const Path: string): Boolean;
+begin
+  Result := FileOrDirExists(Path) and ((GetFileAttributesW(Path) and $400) <> 0);
+end;
+
+// Dosya veya klasörün sahibi SYSTEM ya da Administrators mı. Standart kullanıcı
+// ProgramData altında klasör ve dosya açabilir ama bu sahipliği veremez.
+function HasTrustedOwner(const Path: string): Boolean;
+begin
+  Result := RunSystemTool(
+    'WindowsPowerShell\v1.0\powershell.exe',
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    '$owner = (Get-Acl -LiteralPath ''' + Path + ''').GetOwner([Security.Principal.SecurityIdentifier]).Value; ' +
+    'if (@(''S-1-5-18'', ''S-1-5-32-544'') -contains $owner) { exit 0 } else { exit 3 }"');
+end;
+
+// ProgramData altındaki klasörü SYSTEM/Administrators tam yetki, Users okuma
+// olacak şekilde kilitler. İzin eklemek yetmez: klasörü kurulumdan önce standart
+// bir kullanıcı oluşturduysa sahibi odur ve izinleri geri değiştirebilir; klasör
+// başka yere yönlendirilmiş de olabilir. Bu yüzden önce sahiplik alınır,
+// içindekilerin özel izinleri de sıfırlanır.
+procedure SecureDataDirectory(const Directory: string);
+begin
+  if IsReparsePoint(Directory) then
   begin
-    Log('UYARI: Ajan veri klasörünün izinleri sıkılaştırılamadı: ' + DataDirectory);
+    Log('UYARI: Klasör bir bağlantı noktası, kaldırılıyor: ' + Directory);
+    if not RemoveDir(Directory) then
+      Log('UYARI: Bağlantı noktası kaldırılamadı: ' + Directory);
   end;
+
+  ForceDirectories(Directory);
+  RunSystemTool('takeown.exe', '/F "' + Directory + '" /A');
+  RunSystemTool('icacls.exe', '"' + Directory + '" /reset /L /Q');
+  if not RunSystemTool(
+    'icacls.exe',
+    '"' + Directory + '" /inheritance:r' +
+    ' /grant:r "*S-1-5-18:(OI)(CI)(F)"' +
+    ' "*S-1-5-32-544:(OI)(CI)(F)"' +
+    ' "*S-1-5-32-545:(OI)(CI)(RX)"') then
+    Log('UYARI: Klasör izinleri sıkılaştırılamadı: ' + Directory);
+
+  // Klasör boşsa bu iki komut hata döndürür; önemsizdir.
+  RunSystemTool('takeown.exe', '/F "' + Directory + '\*" /A');
+  RunSystemTool('icacls.exe', '"' + Directory + '\*" /reset /T /C /L /Q');
+end;
+
+procedure HardenAgentDataDirectory();
+var
+  SettingsPath: string;
+begin
+  // İlk kurulumdan önce standart bir kullanıcının bıraktığı ayar dosyası, ajanı
+  // başka bir sunucuya yönlendirebilirdi; kullanılmaz, yanına taşınır. Mevcut
+  // kurulum güncellenirken dosya korunur.
+  SettingsPath := ExpandConstant('{commonappdata}\BerTool\agent-settings.json');
+  if FileExists(SettingsPath) and
+     (not FileExists(ExpandConstant('{app}\{#MyAppExeName}'))) and
+     (IsReparsePoint(SettingsPath) or (not HasTrustedOwner(SettingsPath))) then
+  begin
+    Log('UYARI: Yönetici tarafından oluşturulmamış ajan ayar dosyası kullanılmadı: ' + SettingsPath);
+    DeleteFile(SettingsPath + '.guvenilmeyen');
+    if not RenameFile(SettingsPath, SettingsPath + '.guvenilmeyen') then
+      DeleteFile(SettingsPath);
+  end;
+
+  SecureDataDirectory(ExpandConstant('{commonappdata}\BerTool'));
 end;
 
 function GetAgentBackupDir(): string;
@@ -376,7 +429,9 @@ end;
 
 procedure BackupAgentData();
 begin
-  ForceDirectories(GetAgentBackupDir());
+  // Klasör varsayılan izinlerle açılırsa standart kullanıcı içine dosya
+  // bırakabilir; bir sonraki kurulum bunları geri yüklerdi.
+  SecureDataDirectory(GetAgentBackupDir());
   BackupAgentFile('agent-settings.json');
   BackupAgentFile('bitlocker-cache.json');
 end;
@@ -388,8 +443,17 @@ var
 begin
   BackupPath := GetAgentBackupDir() + '\' + FileName;
   TargetPath := ExpandConstant('{commonappdata}\BerTool\') + FileName;
-  if FileExists(BackupPath) and (not FileExists(TargetPath)) then
-    CopyFile(BackupPath, TargetPath, False);
+  if (not FileExists(BackupPath)) or FileExists(TargetPath) then
+    Exit;
+
+  if IsReparsePoint(GetAgentBackupDir()) or IsReparsePoint(BackupPath) or
+     (not HasTrustedOwner(GetAgentBackupDir())) or (not HasTrustedOwner(BackupPath)) then
+  begin
+    Log('UYARI: Yönetici tarafından oluşturulmamış yedek geri yüklenmedi: ' + BackupPath);
+    Exit;
+  end;
+
+  CopyFile(BackupPath, TargetPath, False);
 end;
 
 procedure RestoreAgentData();
@@ -545,7 +609,13 @@ begin
 
   if SettingsSource <> '' then
   begin
-    SettingsSource := ExpandConstant(SettingsSource);
+    SettingsSource := ExpandFileName(ExpandConstant(SettingsSource));
+    if CompareText(SettingsSource, SettingsPath) = 0 then
+      Exit;
+
+    // Dosya üzerine yazmak yerine yeniden oluşturulur; eski sahip, özel izin
+    // veya bağlantı yeni ayara taşınmaz.
+    DeleteFile(SettingsPath);
     if not CopyFile(SettingsSource, SettingsPath, False) then
     begin
       ReportError('Ajan ayar dosyası kopyalanamadı:' + #13#10 + SettingsSource);
@@ -557,6 +627,7 @@ begin
   end;
 
   ServerUrl := TrimTrailingSlashes(ServerUrl);
+  DeleteFile(SettingsPath);
 
   SetArrayLength(JsonLines, 6);
   JsonLines[0] := '{';
