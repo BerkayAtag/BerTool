@@ -32,6 +32,20 @@ internal sealed class StoredServerData
     public List<ProductDefinitionDto> Products { get; set; } = DefaultProductCatalog.Create().ToList();
 
     /// <summary>
+    /// Neyin riskli sayılacağını belirleyen politika. Nesne değiştirilmez; her
+    /// kayıtta yenisiyle değiştirilir (değerlendirme önbelleği kimliğine bakar).
+    /// 1.7.0 öncesi dosyalarda yoktur, varsayılan (eski sabit kurallar) kullanılır.
+    /// </summary>
+    public StoredSecurityPolicy Policy { get; set; } = new();
+
+    /// <summary>
+    /// Çıkış yapılmış ama çerez süresi henüz dolmamış oturumlar. Çerez kendi
+    /// başına geçerli olduğundan, kopyalanmış bir çerez çıkıştan sonra da
+    /// süresi dolana kadar kullanılabiliyordu.
+    /// </summary>
+    public List<StoredRevokedSession> RevokedSessions { get; set; } = new();
+
+    /// <summary>
     /// Yönetim konsolundan yönetilen Active Directory ayarları. Hizmet hesabı
     /// parolası düz metin olarak saklanmaz; ASP.NET Core Data Protection ile
     /// şifrelenmiş değer tutulur.
@@ -39,6 +53,18 @@ internal sealed class StoredServerData
     public StoredAdSettings? Ad { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+internal sealed class StoredSecurityPolicy
+{
+    public BitLockerPolicyDto BitLocker { get; set; } = new();
+    public List<PolicyExceptionDto> Exceptions { get; set; } = new();
+}
+
+internal sealed class StoredRevokedSession
+{
+    public string Id { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresUtc { get; set; }
 }
 
 internal sealed class StoredPreviousAgentKey
@@ -81,18 +107,13 @@ internal sealed class StoredMachine
     public bool UsesPreviousApiKey { get; set; }
 
     /// <summary>
-    /// Son raporun güncel ürün tanımlarıyla hesaplanmış sonucu. Rapor veya ürün
-    /// tanımları değişmedikçe pano her istekte yeniden hesaplamaz.
+    /// Son raporun güncel ürün tanımları ve politikayla hesaplanmış sonucu.
+    /// Bunlar değişmedikçe pano her istekte yeniden hesaplamaz.
     /// </summary>
     [JsonIgnore]
     public MachineEvaluation? Evaluation { get; set; }
 }
 
-/// <summary>
-/// Bir raporun belirli bir ürün tanımı listesine göre değerlendirme sonucu.
-/// Kaynak nesnelerin kimliği saklanır; ikisinden biri değiştiğinde sonuç geçersizdir.
-/// Listeler paylaşılır ve oluşturulduktan sonra değiştirilmez.
-/// </summary>
 /// <summary>Ajanın gönderdiği API anahtarının hangi kayıtla eşleştiği.</summary>
 internal enum AgentKeyMatch
 {
@@ -101,9 +122,34 @@ internal enum AgentKeyMatch
     Previous
 }
 
+/// <summary>
+/// Bir raporun belirli ürün tanımlarına ve politikaya göre değerlendirme
+/// sonucu. Kaynak nesnelerin kimliği saklanır; biri değiştiğinde veya uygulanan
+/// bir istisnanın süresi dolduğunda sonuç geçersizdir. Listeler paylaşılır ve
+/// oluşturulduktan sonra değiştirilmez.
+/// </summary>
 internal sealed record MachineEvaluation(
     AgentReportDto Report,
     List<ProductDefinitionDto> Products,
+    StoredSecurityPolicy Policy,
+    DateTimeOffset ValidUntilUtc,
     List<ProductStatusDto> ProductStatuses,
-    bool IsHealthy,
-    List<string> RiskReasons);
+    List<string> RiskReasons,
+    List<string> Warnings,
+    MachineBitLockerDto BitLocker,
+    List<PolicyExceptionDto> Exceptions)
+{
+    public bool IsHealthy => RiskReasons.Count == 0;
+
+    public bool IsValidFor(
+        AgentReportDto report,
+        List<ProductDefinitionDto> products,
+        StoredSecurityPolicy policy,
+        DateTimeOffset now)
+    {
+        return ReferenceEquals(Report, report) &&
+            ReferenceEquals(Products, products) &&
+            ReferenceEquals(Policy, policy) &&
+            now < ValidUntilUtc;
+    }
+}

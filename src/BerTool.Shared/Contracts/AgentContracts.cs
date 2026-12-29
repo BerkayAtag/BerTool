@@ -21,6 +21,13 @@ public sealed class ProductDefinitionDto
     public string DisplayName { get; set; } = string.Empty;
     public List<string> ServiceNames { get; set; } = new();
     public ServiceMatchMode MatchMode { get; set; } = ServiceMatchMode.All;
+
+    /// <summary>Servislerin beklenen durumu (1.7.0+). Eski kayıtlarda "çalışmalı".</summary>
+    public ServiceExpectation Expectation { get; set; } = ServiceExpectation.Running;
+
+    /// <summary>Beklenti karşılanmadığında cihazın nasıl sayılacağı (1.7.0+).</summary>
+    public CheckSeverity Severity { get; set; } = CheckSeverity.Risk;
+
     public bool Enabled { get; set; } = true;
     public int SortOrder { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
@@ -35,6 +42,12 @@ public sealed class AgentConfigurationDto
     public int ReportIntervalSeconds { get; set; } = 300;
     public int OfflineThresholdMinutes { get; set; } = 15;
     public List<ProductDefinitionDto> Products { get; set; } = new();
+
+    /// <summary>
+    /// Bu makine için geçerli BitLocker kuralları. 1.7.0 öncesi sunucu
+    /// göndermez (null); ajan bu durumda varsayılan kuralları kullanır.
+    /// </summary>
+    public BitLockerPolicyDto? BitLocker { get; set; }
 }
 
 /// <summary>
@@ -55,9 +68,14 @@ public sealed class ProductStatusDto
 {
     public string ProductId { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>Beklenti karşılandı mı. Muaf ürünlerde true.</summary>
     public bool IsHealthy { get; set; }
     public string StatusText { get; set; } = "Çalışmıyor";
     public string Details { get; set; } = string.Empty;
+
+    /// <summary>Politika uygulandıktan sonraki sonuç (1.7.0+).</summary>
+    public CheckLevel Level { get; set; } = CheckLevel.Ok;
 }
 
 public sealed class BitLockerVolumeDto
@@ -77,7 +95,23 @@ public sealed class BitLockerVolumeDto
     /// </summary>
     public string ConversionStatus { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Windows'un kurulu olduğu sürücü mü. null: 1.7.0 öncesi ajan; C: sistem
+    /// sürücüsü sayılır.
+    /// </summary>
+    public bool? IsSystemDrive { get; set; }
+
     public bool IsHealthy { get; set; }
+}
+
+/// <summary>Bir birimin politikaya göre hesaplanmış durumu.</summary>
+public sealed class BitLockerVolumeStatusDto
+{
+    public string DriveLetter { get; set; } = string.Empty;
+    public string EncryptionMethod { get; set; } = "N/A";
+    public bool? ProtectionOn { get; set; }
+    public string ConversionStatus { get; set; } = string.Empty;
+    public CheckLevel Level { get; set; } = CheckLevel.Ok;
 }
 
 public sealed class IpAddressDto

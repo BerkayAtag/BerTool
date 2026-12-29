@@ -15,6 +15,8 @@ namespace BerTool.Server.Endpoints;
 
 internal static class AdminEndpoints
 {
+    public const string SessionIdClaim = "bertool:sid";
+
     private const string SessionVersionClaim = "bertool:sv";
     private const string AuthenticationMethodClaim = "bertool:auth";
     private const string DisplayNameClaim = "bertool:display";
@@ -53,8 +55,20 @@ internal static class AdminEndpoints
 
         var group = app.MapGroup("/api/admin").RequireAuthorization();
 
-        group.MapPost("/logout", async (HttpContext context) =>
+        group.MapPost("/logout", async (
+            HttpContext context,
+            ServerStore store,
+            CancellationToken cancellationToken) =>
         {
+            // Çerezi silmek yalnızca bu tarayıcıyı etkiler; önceden kopyalanmış
+            // bir çerez süresi dolana kadar geçerli kalırdı.
+            var ticket = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            if (context.User.FindFirstValue(SessionIdClaim) is { Length: > 0 } sessionId &&
+                ticket.Properties?.ExpiresUtc is { } expiresUtc)
+            {
+                await store.RevokeSessionAsync(sessionId, expiresUtc, cancellationToken);
+            }
+
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Ok(new ApiMessageDto { Message = "Oturum kapatıldı." });
         });
@@ -199,6 +213,15 @@ internal static class AdminEndpoints
             }
         });
 
+        MapPolicyEndpoints(group);
+
+        group.MapDelete("/bootstrap-credentials", (ServerStore store) =>
+        {
+            return store.DeleteBootstrapCredentials()
+                ? Results.Ok(new ApiMessageDto { Message = "İlk kurulum kimlik bilgileri dosyası silindi." })
+                : Results.NotFound(new ApiErrorDto { Message = "İlk kurulum kimlik bilgileri dosyası bulunamadı." });
+        });
+
         group.MapGet("/settings", async (
             ServerStore store,
             CancellationToken cancellationToken) =>
@@ -268,11 +291,14 @@ internal static class AdminEndpoints
                 }
             }
 
+            var passwordRequired = false;
             var draft = request is null
                 ? store.GetAdOptions()
-                : store.CreateAdDraft(request);
+                : store.CreateAdDraft(request, out passwordRequired);
 
-            var validationError = draft.Validate();
+            var validationError = passwordRequired
+                ? ServerStore.AdPasswordRequiredMessage
+                : draft.Validate();
             if (validationError is not null)
             {
                 return Results.Ok(new AdConnectionTestResultDto
@@ -358,6 +384,7 @@ internal static class AdminEndpoints
             ChangePasswordRequest request,
             HttpContext context,
             ServerStore store,
+            LoginThrottle throttle,
             CancellationToken cancellationToken) =>
         {
             if (string.Equals(
@@ -371,12 +398,27 @@ internal static class AdminEndpoints
                 });
             }
 
+            // Açık bırakılmış bir konsol oturumundan mevcut şifre sınırsız
+            // denenemesin; girişle aynı kilit kuralı ayrı bir sayaçla uygulanır.
+            const string throttleAccount = "#password-change";
+            var remoteIp = context.Connection.RemoteIpAddress?.ToString();
+            if (throttle.IsBlocked(remoteIp, throttleAccount, out var retryAfter))
+            {
+                return TooManyAttempts(context, retryAfter);
+            }
+
             try
             {
                 await store.ChangePasswordAsync(
                     request.CurrentPassword,
                     request.NewPassword,
                     cancellationToken);
+                throttle.Reset(remoteIp, throttleAccount);
+            }
+            catch (StoreUnauthorizedException exception)
+            {
+                throttle.RecordFailure(remoteIp, throttleAccount);
+                return Results.BadRequest(new ApiErrorDto { Message = exception.Message });
             }
             catch (StoreValidationException exception)
             {
@@ -414,15 +456,7 @@ internal static class AdminEndpoints
         var remoteIp = context.Connection.RemoteIpAddress?.ToString();
         if (throttle.IsBlocked(remoteIp, request.Username, out var retryAfter))
         {
-            context.Response.Headers.RetryAfter =
-                Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-
-            return Results.Json(
-                new ApiErrorDto
-                {
-                    Message = "Çok fazla başarısız giriş denemesi yapıldı. Lütfen birkaç dakika sonra tekrar deneyin."
-                },
-                statusCode: StatusCodes.Status429TooManyRequests);
+            return TooManyAttempts(context, retryAfter);
         }
 
         // LDAP istemcisi eşzamanlıdır ve AD zaman aşımı 60 sn'ye kadar
@@ -484,6 +518,7 @@ internal static class AdminEndpoints
             store.VerifyAdminCredentials(request.Username, request.Password))
         {
             throttle.Reset(remoteIp, request.Username);
+            await store.UpgradePasswordHashAsync(request.Password, context.RequestAborted);
             var settings = await store.GetAdminSettingsAsync(context.RequestAborted);
             await SignInAdminAsync(
                 context,
@@ -560,6 +595,87 @@ internal static class AdminEndpoints
             statusCode: StatusCodes.Status401Unauthorized);
     }
 
+    private static IResult TooManyAttempts(HttpContext context, TimeSpan retryAfter)
+    {
+        context.Response.Headers.RetryAfter =
+            Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+
+        return Results.Json(
+            new ApiErrorDto
+            {
+                Message = "Çok fazla başarısız giriş denemesi yapıldı. Lütfen birkaç dakika sonra tekrar deneyin."
+            },
+            statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
+    private static void MapPolicyEndpoints(RouteGroupBuilder group)
+    {
+        group.MapGet("/policy", async (ServerStore store, CancellationToken cancellationToken) =>
+            Results.Ok(await store.GetPolicyAsync(cancellationToken)));
+
+        group.MapPut("/policy/bitlocker", (
+            BitLockerPolicyDto request,
+            ServerStore store,
+            CancellationToken cancellationToken) =>
+            HandleStoreErrorsAsync(async () =>
+                Results.Ok(await store.UpdateBitLockerPolicyAsync(request, cancellationToken))));
+
+        group.MapPost("/policy/preview", (
+            PolicyPreviewRequest request,
+            ServerStore store,
+            CancellationToken cancellationToken) =>
+            HandleStoreErrorsAsync(async () =>
+                Results.Ok(await store.PreviewPolicyAsync(request, cancellationToken))));
+
+        group.MapPost("/policy/exceptions", (
+            PolicyExceptionUpsertRequest request,
+            HttpContext context,
+            ServerStore store,
+            CancellationToken cancellationToken) =>
+            HandleStoreErrorsAsync(async () =>
+                Results.Ok(await store.SaveExceptionAsync(
+                    exceptionId: null,
+                    request,
+                    context.User.Identity?.Name ?? string.Empty,
+                    cancellationToken))));
+
+        group.MapPut("/policy/exceptions/{exceptionId}", (
+            string exceptionId,
+            PolicyExceptionUpsertRequest request,
+            HttpContext context,
+            ServerStore store,
+            CancellationToken cancellationToken) =>
+            HandleStoreErrorsAsync(async () =>
+                Results.Ok(await store.SaveExceptionAsync(
+                    exceptionId,
+                    request,
+                    context.User.Identity?.Name ?? string.Empty,
+                    cancellationToken))));
+
+        group.MapDelete("/policy/exceptions/{exceptionId}", (
+            string exceptionId,
+            ServerStore store,
+            CancellationToken cancellationToken) =>
+            HandleStoreErrorsAsync(async () =>
+                Results.Ok(await store.DeleteExceptionAsync(exceptionId, cancellationToken))));
+    }
+
+    private static async Task<IResult> HandleStoreErrorsAsync(Func<Task<IResult>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (StoreValidationException exception)
+        {
+            return Results.BadRequest(new ApiErrorDto { Message = exception.Message });
+        }
+        catch (StoreNotFoundException exception)
+        {
+            return Results.NotFound(new ApiErrorDto { Message = exception.Message });
+        }
+    }
+
     private static AdminSessionDto CreateAuthenticatedSession(
         HttpContext context,
         AdminSettingsDto settings,
@@ -601,6 +717,7 @@ internal static class AdminEndpoints
             new(ClaimTypes.Name, username),
             new(ClaimTypes.Role, "Admin"),
             new(SessionVersionClaim, sessionVersion.ToString(CultureInfo.InvariantCulture)),
+            new(SessionIdClaim, PasswordHasher.GenerateSecret(16)),
             new(AuthenticationMethodClaim, authenticationMethod),
             new(DisplayNameClaim, displayName),
             new("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture))
@@ -636,6 +753,7 @@ internal static class AdminEndpoints
             !string.Equals(status, "all", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(status, "healthy", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(status, "risky", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(status, "warning", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(status, "offline", StringComparison.OrdinalIgnoreCase))
         {
             return "Geçersiz durum filtresi.";
@@ -682,7 +800,9 @@ internal static class AdminEndpoints
             Csv($"Son Rapor ({zoneLabel})"),
             Csv("Ajan Sürümü"),
             Csv("Yapılandırma Güncel"),
-            Csv("Ajan Anahtarı")));
+            Csv("Ajan Anahtarı"),
+            Csv("Uyarılar"),
+            Csv("İstisna")));
 
         foreach (var machine in machines)
         {
@@ -705,7 +825,9 @@ internal static class AdminEndpoints
                 Csv(machine.CollectedAtUtc.ToOffset(offset).ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)),
                 Csv(machine.AgentVersion),
                 Csv(machine.IsConfigCurrent ? "Evet" : "Hayır"),
-                Csv(machine.UsesPreviousApiKey ? "Eski" : "Güncel")));
+                Csv(machine.UsesPreviousApiKey ? "Eski" : "Güncel"),
+                Csv(string.Join(" | ", machine.Warnings)),
+                Csv(machine.HasExceptions ? "Var" : "Yok")));
         }
 
         return builder.ToString();

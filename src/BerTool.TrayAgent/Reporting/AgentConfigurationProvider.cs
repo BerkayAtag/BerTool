@@ -39,7 +39,7 @@ internal sealed class AgentConfigurationProvider
             "agent-config-cache.json");
 
         _current = CreateDefaultConfiguration();
-        _signature = CreateSignature(_current);
+        _signature = AgentConfigurationRules.CreateSignature(_current);
         TryLoadCache();
     }
 
@@ -105,9 +105,9 @@ internal sealed class AgentConfigurationProvider
         try
         {
             var fetched = await _apiClient.GetConfigurationAsync(cancellationToken).ConfigureAwait(false);
-            var normalized = Normalize(fetched);
+            var normalized = AgentConfigurationRules.Normalize(fetched);
             var changed = false;
-            var newSignature = CreateSignature(normalized);
+            var newSignature = AgentConfigurationRules.CreateSignature(normalized);
 
             lock (_sync)
             {
@@ -126,7 +126,7 @@ internal sealed class AgentConfigurationProvider
             if (changed)
             {
                 Logger.Info(
-                    $"Sunucu ürün yapılandırması güncellendi. Sürüm: {normalized.ConfigVersion}, " +
+                    $"Sunucu yapılandırması güncellendi. Sürüm: {normalized.ConfigVersion}, " +
                     $"ürün sayısı: {normalized.Products.Count}, rapor aralığı: {normalized.ReportIntervalSeconds} sn");
                 SaveCache(normalized);
             }
@@ -193,61 +193,6 @@ internal sealed class AgentConfigurationProvider
         return defaults;
     }
 
-    private static AgentConfigurationDto Normalize(AgentConfigurationDto configuration)
-    {
-        var products = new List<ProductDefinitionDto>();
-        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var product in configuration.Products ?? new List<ProductDefinitionDto>())
-        {
-            if (product is null)
-            {
-                continue;
-            }
-
-            var id = (product.Id ?? string.Empty).Trim();
-            var displayName = (product.DisplayName ?? string.Empty).Trim();
-            if (id.Length == 0 || displayName.Length == 0 || !seenIds.Add(id))
-            {
-                continue;
-            }
-
-            var serviceNames = (product.ServiceNames ?? new List<string>())
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Select(name => name.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(20)
-                .ToList();
-
-            if (serviceNames.Count == 0)
-            {
-                continue;
-            }
-
-            products.Add(new ProductDefinitionDto
-            {
-                Id = id,
-                DisplayName = displayName,
-                ServiceNames = serviceNames,
-                MatchMode = product.MatchMode == ServiceMatchMode.Any ? ServiceMatchMode.Any : ServiceMatchMode.All,
-                Enabled = product.Enabled,
-                SortOrder = product.SortOrder,
-                UpdatedAtUtc = product.UpdatedAtUtc
-            });
-        }
-
-        return new AgentConfigurationDto
-        {
-            ConfigVersion = Math.Max(0, configuration.ConfigVersion),
-            ReportIntervalSeconds = Math.Clamp(configuration.ReportIntervalSeconds, 30, 86_400),
-            OfflineThresholdMinutes = Math.Clamp(configuration.OfflineThresholdMinutes, 1, 1_440),
-            Products = products
-                .OrderBy(product => product.SortOrder)
-                .ThenBy(product => product.DisplayName, StringComparer.CurrentCulture)
-                .ToList()
-        };
-    }
-
     private void TryLoadCache()
     {
         try
@@ -265,11 +210,11 @@ internal sealed class AgentConfigurationProvider
                 return;
             }
 
-            var normalized = Normalize(cache.Configuration);
+            var normalized = AgentConfigurationRules.Normalize(cache.Configuration);
             lock (_sync)
             {
                 _current = normalized;
-                _signature = CreateSignature(normalized);
+                _signature = AgentConfigurationRules.CreateSignature(normalized);
             }
 
             Logger.Info(
@@ -323,33 +268,6 @@ internal sealed class AgentConfigurationProvider
                 // Geçici dosya temizliği başarısız olsa da çalışma devam eder.
             }
         }
-    }
-
-    private static string CreateSignature(AgentConfigurationDto configuration)
-    {
-        var builder = new StringBuilder()
-            .Append(configuration.ConfigVersion)
-            .Append('|')
-            .Append(configuration.ReportIntervalSeconds)
-            .Append('|')
-            .Append(configuration.OfflineThresholdMinutes);
-
-        foreach (var product in configuration.Products)
-        {
-            builder
-                .Append('|')
-                .Append(product.Id)
-                .Append(':')
-                .Append(product.Enabled)
-                .Append(':')
-                .Append(product.MatchMode)
-                .Append(':')
-                .Append(product.SortOrder)
-                .Append(':')
-                .Append(string.Join(',', product.ServiceNames));
-        }
-
-        return builder.ToString();
     }
 
     private sealed class AgentConfigurationCache

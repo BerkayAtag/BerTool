@@ -30,14 +30,53 @@ public static class ProductHealthEvaluator
                 DisplayName = product.DisplayName,
                 IsHealthy = false,
                 StatusText = "Tanımsız",
-                Details = "Ürün için izlenecek servis adı tanımlanmamış."
+                Details = "Ürün için izlenecek servis adı tanımlanmamış.",
+                Level = BitLockerRules.ToLevel(product.Severity)
             };
         }
 
         var serviceList = services as IReadOnlyCollection<ServiceSnapshotDto> ?? services.ToList();
+
+        // Çalışan her Windows'ta onlarca servis vardır; boş liste servislerin
+        // okunamadığını gösterir. "Bulunmamalı" beklentisi bu durumda
+        // kendiliğinden karşılanmış sayılmaz.
+        if (serviceList.Count == 0 && IsForbidding(product.Expectation))
+        {
+            return Unhealthy(product, "Okunamadı", "Windows servis listesi raporlanmadığı için doğrulanamadı.");
+        }
+
         var states = expectedNames
             .Select(name => new ServiceState(name, FindService(serviceList, name)))
             .ToList();
+
+        if (product.Expectation == ServiceExpectation.NotInstalled)
+        {
+            var present = states.Where(state => state.Service is not null).Select(state => state.Service!.Name).ToList();
+            return present.Count == 0
+                ? Healthy(product, "İzin verilmeyen servis bulunmadı.", "Uygun")
+                : Unhealthy(product, "Bulunmamalı", $"Bulunmaması gereken servis(ler): {JoinDistinct(present)}");
+        }
+
+        if (product.Expectation == ServiceExpectation.NotRunning)
+        {
+            var running = states
+                .Where(state => state.Service is not null && !IsStopped(state.Service))
+                .Select(state => state.Service!.Name)
+                .ToList();
+            return running.Count == 0
+                ? Healthy(product, "Çalışmaması gereken servis çalışmıyor.", "Uygun")
+                : Unhealthy(product, "Çalışmamalı", $"Çalışmaması gereken servis(ler) çalışıyor: {JoinDistinct(running)}");
+        }
+
+        if (product.Expectation == ServiceExpectation.Installed)
+        {
+            var installed = states.Where(state => state.Service is not null).ToList();
+            var notInstalled = states.Where(state => state.Service is null).Select(state => state.ExpectedName).ToList();
+            var satisfied = product.MatchMode == ServiceMatchMode.Any ? installed.Count > 0 : notInstalled.Count == 0;
+            return satisfied
+                ? Healthy(product, $"Kurulu servis(ler): {JoinDistinct(installed.Select(state => state.Service!.Name))}", "Kurulu")
+                : Missing(product, notInstalled);
+        }
 
         if (product.MatchMode == ServiceMatchMode.Any)
         {
@@ -98,15 +137,25 @@ public static class ProductHealthEvaluator
             .ToList();
     }
 
-    private static ProductStatusDto Healthy(ProductDefinitionDto product, string details)
+    /// <summary>Beklenti servisin bulunmamasını veya çalışmamasını mı istiyor.</summary>
+    public static bool IsForbidding(ServiceExpectation expectation)
+    {
+        return expectation is ServiceExpectation.NotRunning or ServiceExpectation.NotInstalled;
+    }
+
+    private static ProductStatusDto Healthy(
+        ProductDefinitionDto product,
+        string details,
+        string statusText = "Çalışıyor")
     {
         return new ProductStatusDto
         {
             ProductId = product.Id,
             DisplayName = product.DisplayName,
             IsHealthy = true,
-            StatusText = "Çalışıyor",
-            Details = details
+            StatusText = statusText,
+            Details = details,
+            Level = CheckLevel.Ok
         };
     }
 
@@ -118,7 +167,8 @@ public static class ProductHealthEvaluator
             DisplayName = product.DisplayName,
             IsHealthy = false,
             StatusText = statusText,
-            Details = details
+            Details = details,
+            Level = BitLockerRules.ToLevel(product.Severity)
         };
     }
 
@@ -130,7 +180,8 @@ public static class ProductHealthEvaluator
             DisplayName = product.DisplayName,
             IsHealthy = false,
             StatusText = "Bulunamadı",
-            Details = $"Bulunamayan servis(ler): {string.Join(", ", missingNames)}"
+            Details = $"Bulunamayan servis(ler): {string.Join(", ", missingNames)}",
+            Level = BitLockerRules.ToLevel(product.Severity)
         };
     }
 
@@ -139,6 +190,11 @@ public static class ProductHealthEvaluator
     private static string JoinDistinct(IEnumerable<string> names)
     {
         return string.Join(", ", names.Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static bool IsStopped(ServiceSnapshotDto service)
+    {
+        return string.Equals(service.Status, "Stopped", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsRunning(ServiceSnapshotDto service)

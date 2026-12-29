@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>BerTool.Server</RootNamespace>
     <AssemblyName>BerTool.Server</AssemblyName>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <ApplicationIcon>..\BerTool.TrayAgent\Branding\BerToolBrand.ico</ApplicationIcon>
     <!-- Sunucu tek bir yönetim makinesinde, çoğu zaman kullanıcı oturumunda çalışır.
          Sunucu tipi çöp toplayıcı çekirdek başına büyük yığınlar ayırır ve belleği
@@ -17,7 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.DirectoryServices.Protocols" Version="8.0.0" />
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

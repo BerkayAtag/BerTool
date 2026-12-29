@@ -6,6 +6,7 @@ namespace BerTool.Server.Endpoints;
 internal static class AgentEndpoints
 {
     private const string ApiKeyHeader = "X-BerTool-Api-Key";
+    private const string MachineIdHeader = "X-BerTool-Machine-Id";
     private const int MaxApiKeyLength = 256;
 
     public static void MapAgentEndpoints(this WebApplication app)
@@ -22,7 +23,9 @@ internal static class AgentEndpoints
                 return Unauthorized();
             }
 
-            var configuration = await store.GetAgentConfigurationAsync(cancellationToken);
+            var configuration = await store.GetAgentConfigurationAsync(
+                cancellationToken,
+                ReadMachineId(context));
             return Results.Ok(configuration);
         });
 
@@ -83,7 +86,9 @@ internal static class AgentEndpoints
                 return Unauthorized();
             }
 
-            var configuration = await store.GetAgentConfigurationAsync(cancellationToken);
+            var configuration = await store.GetAgentConfigurationAsync(
+                cancellationToken,
+                ReadMachineId(context));
             return Results.Ok(configuration);
         });
     }
@@ -143,6 +148,18 @@ internal static class AgentEndpoints
         }
 
         return apiKey.Trim();
+    }
+
+    /// <summary>
+    /// 1.7.0+ ajanın kimliği. Yalnızca doğru yapılandırmayı seçmek için
+    /// kullanılır, yetki vermez; eski ajanlar başlığı göndermez.
+    /// </summary>
+    private static string? ReadMachineId(HttpContext context)
+    {
+        var values = context.Request.Headers[MachineIdHeader];
+        return values.Count == 1 && values[0] is { Length: > 0 and <= 128 } value
+            ? value.Trim().ToLowerInvariant()
+            : null;
     }
 
     private static IResult Unauthorized()

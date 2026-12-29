@@ -81,7 +81,7 @@ if (trustedProxies.Length > 0)
             ForwardedHeaders.XForwardedProto |
             ForwardedHeaders.XForwardedHost;
         options.ForwardLimit = 1;
-        options.KnownNetworks.Clear();
+        options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();
         foreach (var proxy in trustedProxies)
         {
@@ -148,7 +148,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
             var sessionIsCurrent =
                 int.TryParse(versionClaim, out var sessionVersion) &&
-                sessionVersion == store.GetSessionVersion();
+                sessionVersion == store.GetSessionVersion() &&
+                !store.IsSessionRevoked(context.Principal?.FindFirstValue(AdminEndpoints.SessionIdClaim));
             var authenticationIsCurrent = adService.IsSessionAllowed(
                 context.Principal?.FindFirstValue("bertool:auth"),
                 context.Principal?.FindFirstValue("bertool:adfp"));

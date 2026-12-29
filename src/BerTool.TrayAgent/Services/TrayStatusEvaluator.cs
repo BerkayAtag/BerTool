@@ -33,45 +33,64 @@ internal sealed class TrayStatusEvaluator
         try
         {
             var configuration = _configurationProvider.Current;
-            var serviceResult = _serviceHealthChecker.GetServiceStatuses(configuration.Products);
-            var serviceStatuses = serviceResult.Statuses;
+            var policy = configuration.BitLocker ?? new BitLockerPolicyDto();
+
+            var services = _serviceHealthChecker.TryGetServices();
+            if (services is null)
+            {
+                // Ölçüm yapılamadan "servisler kurulu değil" denmez. Sorun
+                // sürerse makine konsolda çevrimdışı görünür.
+                return HealthStatus.CreateFallback("Windows servis listesi okunamadı.");
+            }
+
             var systemInfo = _systemInfoProvider.GetSystemInfo();
             var networkQuality = _networkQualityChecker.GetNetworkQuality();
-            var riskReasons = new List<string>();
-            var isBitLockerApplicable = !IsVmwareModel(systemInfo.ComputerModel);
-            var bitLockerVolumes = Array.Empty<BitLockerVolumeInfo>();
+            var isBitLockerApplicable = policy.Enabled &&
+                !BitLockerRules.IsExemptModel(systemInfo.ComputerModel, policy, out _);
+            var volumes = GetVolumes(isBitLockerApplicable);
 
-            if (serviceStatuses.Any(item => !item.IsHealthy))
-            {
-                riskReasons.Add("Servis kontrollerinden en az biri başarısız.");
-            }
-
-            if (isBitLockerApplicable)
-            {
-                bitLockerVolumes = _bitLockerChecker.GetVolumeStatuses().ToArray();
-
-                // Sunucuyla aynı kural ve metinler: yöntem, koruma (askıya alınmış
-                // mı) ve dönüştürme (şifreleme tamamlandı mı) birlikte değerlendirilir.
-                riskReasons.AddRange(BitLockerRules.EvaluateRiskReasons(
-                    bitLockerVolumes.Select(volume => new BitLockerVolumeDto
-                    {
-                        DriveLetter = volume.DriveLetter,
-                        EncryptionMethod = volume.EncryptionMethod,
-                        ProtectionOn = volume.ProtectionOn,
-                        ConversionStatus = volume.ConversionStatus
-                    }).ToList()));
-            }
+            // Sunucuyla aynı kod: hangi durumun riskli olduğuna konsoldaki
+            // güvenlik politikası karar verir.
+            var verdict = SecurityEvaluator.Evaluate(
+                configuration.Products,
+                services,
+                isBitLockerApplicable ? policy : null,
+                volumes.Select(volume => new BitLockerVolumeDto
+                {
+                    DriveLetter = volume.DriveLetter,
+                    EncryptionMethod = volume.EncryptionMethod,
+                    ProtectionOn = volume.ProtectionOn,
+                    ConversionStatus = volume.ConversionStatus,
+                    IsSystemDrive = volume.IsSystemDrive
+                }).ToList());
 
             return new HealthStatus
             {
-                ServiceStatuses = serviceStatuses,
-                ServiceSnapshots = serviceResult.Services,
-                BitLockerVolumes = bitLockerVolumes,
+                ServiceStatuses = verdict.ProductStatuses.Select(status => new ServiceStatusItem
+                {
+                    ProductId = status.ProductId,
+                    DisplayName = status.DisplayName,
+                    StatusText = status.StatusText,
+                    IsHealthy = status.IsHealthy,
+                    Details = status.Details,
+                    Level = status.Level
+                }).ToList(),
+                ServiceSnapshots = services,
+                BitLockerVolumes = volumes
+                    .Select((volume, index) => volume with { Level = verdict.BitLockerVolumes[index].Level })
+                    .ToList(),
                 SystemInfo = systemInfo,
                 NetworkQuality = networkQuality,
-                RiskReasons = riskReasons,
+
+                // Sorunlu servisler listede zaten işaretlidir; pencerede
+                // adlarıyla ikinci kez yazılmaz.
+                RiskReasons = verdict.RiskReasons
+                    .Select(reason => reason.StartsWith(SecurityEvaluator.ServiceRiskPrefix, StringComparison.Ordinal)
+                        ? "Servis kontrollerinden en az biri başarısız."
+                        : reason)
+                    .ToList(),
                 IsBitLockerApplicable = isBitLockerApplicable,
-                IsHealthy = riskReasons.Count == 0,
+                IsHealthy = verdict.IsHealthy,
                 CheckedAt = DateTime.Now
             };
         }
@@ -82,8 +101,20 @@ internal sealed class TrayStatusEvaluator
         }
     }
 
-    private static bool IsVmwareModel(string computerModel)
+    /// <summary>
+    /// BitLocker bu cihazda uygulanmasa da okunur ve raporlanır: konsoldaki
+    /// yönetici, muafiyeti kaldırmanın etkisini kaydetmeden önce görebilsin.
+    /// </summary>
+    private IReadOnlyList<BitLockerVolumeInfo> GetVolumes(bool isApplicable)
     {
-        return computerModel.Contains("VMWARE", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            return _bitLockerChecker.GetVolumeStatuses();
+        }
+        catch (Exception exception) when (!isApplicable)
+        {
+            Logger.Warn($"Muaf cihazda BitLocker bilgisi okunamadı: {exception.Message}");
+            return Array.Empty<BitLockerVolumeInfo>();
+        }
     }
 }

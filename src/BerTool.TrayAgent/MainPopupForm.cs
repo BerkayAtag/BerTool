@@ -1,5 +1,7 @@
+using BerTool.Shared.Contracts;
 using BerTool.TrayAgent.Models;
 using BerTool.TrayAgent.Utilities;
+using System.ComponentModel;
 
 namespace BerTool.TrayAgent;
 
@@ -16,6 +18,7 @@ internal sealed class MainPopupForm : Form
     private readonly Label _lastUpdatedLabel;
     private readonly Label _reportingStatusLabel;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool AllowClose { get; set; }
 
     /// <summary>
@@ -224,7 +227,7 @@ internal sealed class MainPopupForm : Form
         {
             var item = new ListViewItem(new[] { service.DisplayName, service.StatusText, service.StatusIcon })
             {
-                ForeColor = service.IsHealthy ? Color.ForestGreen : Color.Firebrick,
+                ForeColor = CheckLevelStyle.GetColor(service.Level),
 
                 // Hangi servisin bulunamadığı/çalışmadığı üzerine gelince görünür.
                 ToolTipText = service.Details
@@ -282,9 +285,10 @@ internal sealed class MainPopupForm : Form
             _bitLockerListView.Items.Clear();
             if (status.BitLockerVolumes.Count == 0)
             {
-                _bitLockerListView.Items.Add(new ListViewItem(new[] { "-", "Bilgi alınamadı", "✖" })
+                var level = status.IsHealthy ? CheckLevel.Warning : CheckLevel.Risk;
+                _bitLockerListView.Items.Add(new ListViewItem(new[] { "-", "Bilgi alınamadı", CheckLevelStyle.GetIcon(level) })
                 {
-                    ForeColor = Color.Firebrick
+                    ForeColor = CheckLevelStyle.GetColor(level)
                 });
             }
             else
@@ -293,7 +297,7 @@ internal sealed class MainPopupForm : Form
                 {
                     var item = new ListViewItem(new[] { volume.DriveLetter, DescribeVolume(volume), volume.StatusIcon })
                     {
-                        ForeColor = volume.IsHealthy ? Color.ForestGreen : Color.Firebrick
+                        ForeColor = CheckLevelStyle.GetColor(volume.Level)
                     };
                     _bitLockerListView.Items.Add(item);
                 }

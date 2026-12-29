@@ -2,6 +2,7 @@ using BerTool.Server.Configuration;
 using BerTool.Server.Security;
 using BerTool.Server.Storage;
 using BerTool.Shared.Contracts;
+using BerTool.Shared.Products;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -183,7 +184,12 @@ public sealed class ServerStoreTests : IDisposable
         var detail = await store.GetMachineDetailAsync(MachineId);
         Assert.NotNull(detail);
         Assert.False(detail!.Summary.IsHealthy);
-        Assert.Contains("XTS-AES-256 dışındaki şifreleme tespit edildi.", detail.Summary.RiskReasons);
+        Assert.Contains(
+            detail.Summary.RiskReasons,
+            reason => reason.StartsWith(BitLockerRules.WeakMethodReasonPrefix) &&
+                reason.Contains("C: (AES-CBC-128)"));
+        Assert.False(detail.LatestReport.IsHealthy);
+        Assert.False(detail.LatestReport.BitLockerVolumes[0].IsHealthy);
     }
 
     [Fact]

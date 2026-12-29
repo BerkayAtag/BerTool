@@ -1,23 +1,22 @@
 using BerTool.Shared.Contracts;
-using BerTool.Shared.Products;
 using BerTool.TrayAgent.Logging;
-using BerTool.TrayAgent.Models;
 using System.ServiceProcess;
 
 namespace BerTool.TrayAgent.Services;
 
+/// <summary>
+/// Windows servislerinin anlık görüntüsünü alır. Hangi durumun riskli olduğuna
+/// karar vermez; bunu sunucuyla ortak kurallar yapar.
+/// </summary>
 internal sealed class ServiceHealthChecker
 {
-    public ServiceHealthResult GetServiceStatuses(IReadOnlyList<ProductDefinitionDto> products)
+    /// <returns>
+    /// Servis listesi; okunamadıysa null. Boş liste dönülmez: çalışan her
+    /// Windows'ta servis vardır ve boş liste sunucuda bütün ürünleri
+    /// "Bulunamadı" gösterirdi.
+    /// </returns>
+    public IReadOnlyList<ServiceSnapshotDto>? TryGetServices()
     {
-        var enabledProducts = (products ?? Array.Empty<ProductDefinitionDto>())
-            .Where(product => product.Enabled)
-            .ToList();
-
-        // Etkin ürün olmasa da servis anlık görüntüsü toplanır ve raporlanır.
-        // Sunucu, sonradan eklenen bir ürünü bu görüntüyle anında değerlendirir;
-        // görüntü boş gönderilirse ajan yeniden raporlayana kadar bütün
-        // makinelerde ürün "Bulunamadı" görünür.
         ServiceController[] services;
         try
         {
@@ -26,18 +25,7 @@ internal sealed class ServiceHealthChecker
         catch (Exception exception)
         {
             Logger.Error("Windows servis listesi alınamadı.", exception);
-            var fallbackStatuses = enabledProducts
-                .Select(product => new ServiceStatusItem
-                {
-                    ProductId = product.Id,
-                    DisplayName = product.DisplayName,
-                    StatusText = "Çalışmıyor",
-                    IsHealthy = false,
-                    Details = "Servis listesine erişilemedi."
-                })
-                .ToList();
-
-            return new ServiceHealthResult(fallbackStatuses, Array.Empty<ServiceSnapshotDto>());
+            return null;
         }
 
         var snapshots = new List<ServiceSnapshotDto>(services.Length);
@@ -77,32 +65,12 @@ internal sealed class ServiceHealthChecker
             }
         }
 
-        var statuses = ProductHealthEvaluator
-            .EvaluateAll(enabledProducts, snapshots)
-            .Select(productStatus => new ServiceStatusItem
-            {
-                ProductId = productStatus.ProductId,
-                DisplayName = productStatus.DisplayName,
-                StatusText = productStatus.StatusText,
-                IsHealthy = productStatus.IsHealthy,
-                Details = productStatus.Details
-            })
-            .ToList();
+        if (snapshots.Count == 0)
+        {
+            Logger.Error("Windows servis listesi boş döndü; durum hesaplanamıyor.");
+            return null;
+        }
 
-        return new ServiceHealthResult(statuses, snapshots);
+        return snapshots;
     }
-}
-
-internal sealed class ServiceHealthResult
-{
-    public ServiceHealthResult(
-        IReadOnlyList<ServiceStatusItem> statuses,
-        IReadOnlyList<ServiceSnapshotDto> services)
-    {
-        Statuses = statuses;
-        Services = services;
-    }
-
-    public IReadOnlyList<ServiceStatusItem> Statuses { get; }
-    public IReadOnlyList<ServiceSnapshotDto> Services { get; }
 }

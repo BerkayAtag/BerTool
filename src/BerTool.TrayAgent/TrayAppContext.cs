@@ -51,7 +51,7 @@ internal sealed class TrayAppContext : ApplicationContext
     public TrayAppContext(bool showOnStart = false)
     {
         _settingsProvider = new AgentSettingsProvider();
-        _apiClient = new AgentApiClient(_settingsProvider.Settings);
+        _apiClient = new AgentApiClient(_settingsProvider.Settings, MachineIdentityProvider.GetMachineId());
         _configurationProvider = new AgentConfigurationProvider(_apiClient, _settingsProvider.Settings);
         _reportingService = new AgentReportingService(
             _apiClient,

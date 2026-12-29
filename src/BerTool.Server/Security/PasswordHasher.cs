@@ -6,7 +6,9 @@ namespace BerTool.Server.Security;
 
 internal static class PasswordHasher
 {
-    private const int DefaultIterations = 210_000;
+    // OWASP'ın PBKDF2-HMAC-SHA256 için güncel alt sınırı. Eski kayıtlar kendi
+    // yineleme sayısıyla doğrulanır ve ilk başarılı girişte yükseltilir.
+    private const int DefaultIterations = 600_000;
     private const int SaltBytes = 16;
     private const int HashBytes = 32;
 
@@ -74,6 +76,12 @@ internal static class PasswordHasher
         {
             return false;
         }
+    }
+
+    /// <summary>Kayıt, güncel yineleme sayısından daha zayıf mı özetlenmiş.</summary>
+    public static bool NeedsRehash(PasswordHashRecord? record)
+    {
+        return record is not null && record.Iterations < DefaultIterations;
     }
 
     public static string HashAgentApiKey(string apiKey)

@@ -9,16 +9,23 @@ namespace BerTool.TrayAgent.Reporting;
 internal sealed class AgentApiClient : IDisposable
 {
     private const string ApiKeyHeader = "X-BerTool-Api-Key";
+    private const string MachineIdHeader = "X-BerTool-Machine-Id";
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
 
     private readonly AgentSettings _settings;
+    private readonly string? _machineId;
     private readonly HttpClient _httpClient;
     private readonly Uri? _baseUri;
     private bool _disposed;
 
-    public AgentApiClient(AgentSettings settings)
+    /// <param name="machineId">
+    /// Sunucunun bu makineye özel istisnaları uygulayabilmesi için yapılandırma
+    /// isteğine eklenir.
+    /// </param>
+    public AgentApiClient(AgentSettings settings, string? machineId = null)
     {
         _settings = settings;
+        _machineId = machineId;
 
         if (Uri.TryCreate(settings.ServerUrl?.TrimEnd('/'), UriKind.Absolute, out var baseUri))
         {
@@ -40,13 +47,18 @@ internal sealed class AgentApiClient : IDisposable
             Timeout = RequestTimeout
         };
 
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"BerTool.TrayAgent/{typeof(AgentApiClient).Assembly.GetName().Version?.ToString(3) ?? "1.6.0"}");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"BerTool.TrayAgent/{typeof(AgentApiClient).Assembly.GetName().Version?.ToString(3) ?? "1.7.0"}");
         _httpClient.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     }
 
     public async Task<AgentConfigurationDto> GetConfigurationAsync(CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Get, "/api/agent/config");
+        if (!string.IsNullOrWhiteSpace(_machineId))
+        {
+            request.Headers.TryAddWithoutValidation(MachineIdHeader, _machineId);
+        }
+
         using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 

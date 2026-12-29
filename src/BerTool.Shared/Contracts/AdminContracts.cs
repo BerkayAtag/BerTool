@@ -25,6 +25,9 @@ public sealed class DashboardSummaryDto
     public int Healthy { get; set; }
     public int Risky { get; set; }
     public int Offline { get; set; }
+
+    /// <summary>Çevrimiçi olup en az bir uyarısı bulunan makineler (durumdan bağımsız).</summary>
+    public int Warning { get; set; }
     public int OutdatedConfiguration { get; set; }
 }
 
@@ -42,6 +45,12 @@ public sealed class MachineSummaryDto
     public bool IsHealthy { get; set; }
     public bool IsOffline { get; set; }
     public List<string> RiskReasons { get; set; } = new();
+
+    /// <summary>Politikada "yalnızca uyarı" seçilmiş sorunlar; durumu değiştirmez.</summary>
+    public List<string> Warnings { get; set; } = new();
+
+    /// <summary>Bu makineye uygulanan istisna var mı.</summary>
+    public bool HasExceptions { get; set; }
     public List<ProductStatusDto> ProductStatuses { get; set; } = new();
     public DateTimeOffset FirstSeenUtc { get; set; }
     public DateTimeOffset LastSeenUtc { get; set; }
@@ -88,7 +97,23 @@ public sealed class MachineDetailDto
 {
     public MachineSummaryDto Summary { get; set; } = new();
     public AgentReportDto LatestReport { get; set; } = new();
+
+    /// <summary>Son raporun güncel politikaya göre BitLocker sonucu.</summary>
+    public MachineBitLockerDto BitLocker { get; set; } = new();
+
+    /// <summary>Bu makinede etkili olan istisnalar.</summary>
+    public List<PolicyExceptionDto> Exceptions { get; set; } = new();
     public List<MachineHistoryEntryDto> History { get; set; } = new();
+}
+
+public sealed class MachineBitLockerDto
+{
+    /// <summary>BitLocker bu makinede değerlendiriliyor mu.</summary>
+    public bool Applicable { get; set; } = true;
+
+    /// <summary>Değerlendirilmiyorsa nedeni.</summary>
+    public string Note { get; set; } = string.Empty;
+    public List<BitLockerVolumeStatusDto> Volumes { get; set; } = new();
 }
 
 public sealed class ProductUpsertRequest
@@ -96,6 +121,13 @@ public sealed class ProductUpsertRequest
     public string DisplayName { get; set; } = string.Empty;
     public List<string> ServiceNames { get; set; } = new();
     public ServiceMatchMode MatchMode { get; set; } = ServiceMatchMode.All;
+
+    /// <summary>Verilmezse mevcut değer korunur; yeni üründe "çalışmalı".</summary>
+    public ServiceExpectation? Expectation { get; set; }
+
+    /// <summary>Verilmezse mevcut değer korunur; yeni üründe "riskli say".</summary>
+    public CheckSeverity? Severity { get; set; }
+
     public bool Enabled { get; set; } = true;
     public int SortOrder { get; set; }
 }
@@ -123,6 +155,12 @@ public sealed class AdminSettingsDto
 
     /// <summary>Son raporunu önceki anahtarla gönderen makine sayısı.</summary>
     public int MachinesUsingPreviousApiKey { get; set; }
+
+    /// <summary>
+    /// İlk kurulum şifresi ve ajan anahtarını düz metin içeren dosya hâlâ
+    /// sunucuda mı. Konsol, silinene kadar uyarı gösterir.
+    /// </summary>
+    public bool BootstrapCredentialsPresent { get; set; }
 
     public AdStatusDto Ad { get; set; } = new();
     public DateTimeOffset ServerTimeUtc { get; set; }
@@ -162,8 +200,9 @@ public sealed class AdSettingsUpdateRequest
     public string BindDn { get; set; } = string.Empty;
 
     /// <summary>
-    /// Boş bırakılırsa kayıtlı hizmet hesabı şifresi korunur. Şifre hiçbir
-    /// zaman istemciye geri gönderilmez.
+    /// Boş bırakılırsa kayıtlı hizmet hesabı şifresi korunur; ancak sunucu,
+    /// port, şifreleme veya hizmet hesabı değiştiyse yeniden girilmelidir.
+    /// Şifre hiçbir zaman istemciye geri gönderilmez.
     /// </summary>
     public string BindPassword { get; set; } = string.Empty;
 

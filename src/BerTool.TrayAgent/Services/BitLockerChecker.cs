@@ -17,6 +17,7 @@ internal sealed class BitLockerChecker
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         "BerTool");
     private static readonly string CacheFilePath = Path.Combine(CacheDirectory, "bitlocker-cache.json");
+    private static readonly string SystemDrive = NormalizeDriveLetter(Environment.SystemDirectory);
     private static readonly Regex MethodRegex = new(
         @"^(Encryption Method|Şifreleme Yöntemi)\s*:\s*(.+)$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -82,6 +83,14 @@ internal sealed class BitLockerChecker
         try
         {
             Directory.CreateDirectory(CacheDirectory);
+            if ((File.GetAttributes(CacheDirectory) & FileAttributes.ReparsePoint) != 0)
+            {
+                // ProgramData altında standart kullanıcı da klasör açabilir.
+                // Başka yere yönlendirilmiş klasöre SYSTEM yetkisiyle yazılmaz.
+                Logger.Error($"BitLocker cache klasörü bir bağlantı noktası, yazılmadı: {CacheDirectory}");
+                return false;
+            }
+
             HardenCacheDirectory();
 
             var cache = new BitLockerCacheFile
@@ -192,14 +201,14 @@ internal sealed class BitLockerChecker
 
     private static BitLockerVolumeInfo CreateVolume(string driveLetter, VolumeReading reading)
     {
-        var method = NormalizeMethod(reading.Method);
+        var method = BitLockerRules.NormalizeMethod(reading.Method);
         return new BitLockerVolumeInfo
         {
             DriveLetter = driveLetter,
             EncryptionMethod = method,
             ProtectionOn = reading.ProtectionOn,
             ConversionStatus = reading.ConversionStatus,
-            IsHealthy = BitLockerRules.IsHealthy(method, reading.ProtectionOn, reading.ConversionStatus)
+            IsSystemDrive = string.Equals(driveLetter, SystemDrive, StringComparison.OrdinalIgnoreCase)
         };
     }
 
@@ -550,7 +559,7 @@ internal sealed class BitLockerChecker
             var match = MethodRegex.Match(line.Trim());
             if (match.Success)
             {
-                return NormalizeMethod(match.Groups[2].Value);
+                return BitLockerRules.NormalizeMethod(match.Groups[2].Value);
             }
         }
 
@@ -610,48 +619,6 @@ internal sealed class BitLockerChecker
             7 => "XTS-AES-256",
             _ => "Unknown"
         };
-    }
-
-    private static string NormalizeMethod(string? method)
-    {
-        if (string.IsNullOrWhiteSpace(method))
-        {
-            return "N/A";
-        }
-
-        var normalized = method.Trim().ToUpperInvariant().Replace(" ", string.Empty);
-
-        if (normalized.Contains("XTSAES256"))
-        {
-            return "XTS-AES-256";
-        }
-
-        if (normalized.Contains("XTSAES128"))
-        {
-            return "XTS-AES-128";
-        }
-
-        if (normalized is "NONE" or "N/A" || normalized.Contains("YOK"))
-        {
-            return "N/A";
-        }
-
-        if (normalized.Contains("AESCBC256") || normalized.Contains("AES256"))
-        {
-            return "AES-CBC-256";
-        }
-
-        if (normalized.Contains("AESCBC128") || normalized.Contains("AES128"))
-        {
-            return "AES-CBC-128";
-        }
-
-        if (normalized.Contains("UNKNOWN"))
-        {
-            return "Unknown";
-        }
-
-        return method.Trim();
     }
 
     private static bool NeedsManageBdeFallback(string method)
@@ -728,6 +695,12 @@ internal sealed class BitLockerChecker
                 AccessControlType.Allow));
 
             directoryInfo.SetAccessControl(security);
+
+            // Klasörü önceden standart bir kullanıcı oluşturduysa sahibi odur ve
+            // izinleri her zaman geri değiştirebilir.
+            var ownership = new DirectorySecurity();
+            ownership.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+            directoryInfo.SetAccessControl(ownership);
         }
         catch (Exception exception)
         {
