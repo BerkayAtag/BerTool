@@ -8,7 +8,7 @@
 # -Phase Uninstall : kaldırır ve temizliği doğrular
 # -Phase All       : ikisi birden (varsayılan)
 param(
-    [string]$Version = '1.6.0',
+    [string]$Version = '1.7.0',
     [string]$ExpectedPublisher = "Berkay Ata$([char]0x011F)",
     [ValidateSet('All', 'Install', 'Uninstall')]
     [string]$Phase = 'All'
@@ -26,6 +26,7 @@ function Write-Diagnostics {
     $logs = @(
         "$env:TEMP\bertool-server-setup.log",
         "$env:TEMP\bertool-client-setup.log",
+        "$env:TEMP\bertool-client-planted.log",
         "$env:LOCALAPPDATA\BerToolServer\logs\server.out.log",
         "$env:LOCALAPPDATA\BerToolServer\logs\server.err.log",
         "$env:LOCALAPPDATA\BerTool\Logs\tray-agent.log"
@@ -81,6 +82,38 @@ function Test-Entry($entry, [string]$component) {
     })
 }
 
+# Klasör veya dosya yalnızca SYSTEM/Administrators tarafından değiştirilebilmeli.
+function Test-AdminOnlyWrite([string]$path) {
+    $acl = Get-Acl -LiteralPath $path
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if (@('S-1-5-18', 'S-1-5-32-544') -notcontains $owner) {
+        Write-Host "    sahip: $owner ($path)"
+        return $false
+    }
+
+    $write = [Security.AccessControl.FileSystemRights]'WriteData, AppendData, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and
+            @('S-1-5-18', 'S-1-5-32-544') -notcontains $rule.IdentityReference.Value -and
+            ($rule.FileSystemRights -band $write)) {
+            Write-Host "    yazma izni: $($rule.IdentityReference.Value) $($rule.FileSystemRights) ($path)"
+            return $false
+        }
+    }
+    return $true
+}
+
+# Kurulumdan önce standart bir kullanıcının bıraktığı klasör ve dosyayı taklit eder.
+function New-PlantedFile([string]$directory, [string]$fileName) {
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    $file = Join-Path $directory $fileName
+    Set-Content -LiteralPath $file -Value '{ "planted": true }' -Encoding UTF8
+    foreach ($path in @($file, $directory)) {
+        & icacls.exe $path /grant '*S-1-5-32-545:F' /Q | Out-Null
+        & icacls.exe $path /setowner $env:USERNAME /Q | Out-Null
+    }
+}
+
 if ($Phase -ne 'Uninstall') {
 Assert (Test-Path $serverSetup) "sunucu setup dosyası bulundu"
 Assert (Test-Path $clientSetup) "istemci setup dosyası bulundu"
@@ -109,6 +142,19 @@ $apiKey = ($apiKeyLine -split ':\s*', 2)[1].Trim()
 Assert ($apiKey.Length -ge 32) "ajan API anahtarı okundu"
 
 # --- İstemci ---
+# ProgramData altında standart kullanıcı da klasör açabilir; önceden bırakılmış
+# içerik kullanılmamalı, klasörün sahipliği ve izinleri geri alınmalıdır.
+$agentData = Join-Path $env:ProgramData 'BerTool'
+$agentBackup = Join-Path $env:ProgramData 'BerToolUninstallBackup'
+if (-not (Test-Path $agentData)) {
+    New-PlantedFile $agentData 'agent-settings.json'
+    New-PlantedFile $agentBackup 'agent-settings.json'
+    $exit = Invoke-Setup $clientSetup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:TEMP\bertool-client-planted.log")
+    Assert ($exit -eq 0) "önceden bırakılmış klasörle istemci kurulumu çıkış kodu 0"
+    Assert (-not (Test-Path (Join-Path $agentData 'agent-settings.json'))) "yönetici dışında oluşturulmuş ajan ayarı ve yedeği kullanılmadı"
+    Assert (Test-AdminOnlyWrite $agentData) "ajan veri klasörünü yalnızca yöneticiler değiştirebilir"
+}
+
 $exit = Invoke-Setup $clientSetup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:TEMP\bertool-client-setup.log", '/SERVERURL=http://127.0.0.1:5081', "/APIKEY=$apiKey")
 Assert ($exit -eq 0) "istemci kurulumu çıkış kodu 0"
 $clientEntry = Get-UninstallEntry 'HKLM' 'BerTool'
@@ -119,6 +165,8 @@ Assert (Test-Path $agentExe) "ajan Program Files altına kuruldu"
 Assert ((Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run').BerTool -like '*BerTool.TrayAgent.exe*') "Windows açılışında başlatma kaydı"
 Assert ($null -ne (Get-ScheduledTask -TaskName 'BerTool BitLocker Cache' -ErrorAction SilentlyContinue)) "BitLocker cache görevi oluşturuldu"
 Assert (Test-Path "$env:ProgramData\BerTool\agent-settings.json") "ajan sunucu ayarı yazıldı"
+Assert (Test-AdminOnlyWrite $agentData) "güncelleme sonrası veri klasörünü yalnızca yöneticiler değiştirebilir"
+Assert (Test-AdminOnlyWrite (Join-Path $agentData 'agent-settings.json')) "ajan ayarını yalnızca yöneticiler değiştirebilir"
 Assert (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\BerTool.lnk") "Başlat menüsü kısayolu"
 
 $report = Start-Process -FilePath $agentExe -ArgumentList '--report-once' -PassThru
@@ -154,6 +202,9 @@ Wait-Until { $null -eq (Get-UninstallEntry 'HKLM' 'BerTool') } 120 'istemci kald
 Assert ($null -eq (Get-ScheduledTask -TaskName 'BerTool BitLocker Cache' -ErrorAction SilentlyContinue)) "BitLocker görevi kaldırıldı"
 Assert ($null -eq (Get-Process -Name 'BerTool.TrayAgent' -ErrorAction SilentlyContinue)) "tray ajanı kaldırmada durduruldu"
 Assert (Test-Path "$env:ProgramData\BerTool\agent-settings.json") "ajan ayarı kaldırmada korundu"
+Assert (Test-Path "$env:ProgramData\BerToolUninstallBackup\agent-settings.json") "ajan ayarı yedeklendi"
+Assert (Test-AdminOnlyWrite "$env:ProgramData\BerToolUninstallBackup") "yedek klasörünü yalnızca yöneticiler değiştirebilir"
+Assert (Test-AdminOnlyWrite "$env:ProgramData\BerToolUninstallBackup\agent-settings.json") "yedek ayarı yalnızca yöneticiler değiştirebilir"
 
 $serverEntry = Get-UninstallEntry 'HKCU' 'BerTool Sunucu'
 & (Join-Path $serverEntry.InstallLocation 'unins000.exe') /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
