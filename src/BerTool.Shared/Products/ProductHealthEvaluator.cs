@@ -45,8 +45,11 @@ public static class ProductHealthEvaluator
             return Unhealthy(product, "Okunamadı", "Windows servis listesi raporlanmadığı için doğrulanamadı.");
         }
 
+        // Yasak bir ad başka bir servisin adında geçiyor diye alarm üretilmez;
+        // ör. yasaklanan "Zabbix Agent", beklenen "Zabbix Agent 2" değildir.
+        var allowPartial = !IsForbidding(product.Expectation);
         var states = expectedNames
-            .Select(name => new ServiceState(name, FindService(serviceList, name)))
+            .Select(name => new ServiceState(name, FindService(serviceList, name, allowPartial)))
             .ToList();
 
         if (product.Expectation == ServiceExpectation.NotInstalled)
@@ -213,7 +216,8 @@ public static class ProductHealthEvaluator
     /// </summary>
     private static ServiceSnapshotDto? FindService(
         IReadOnlyCollection<ServiceSnapshotDto> services,
-        string expectedServiceName)
+        string expectedServiceName,
+        bool allowPartial)
     {
         var expectedNormalized = NormalizeServiceIdentifier(expectedServiceName);
         ServiceSnapshotDto? best = null;
@@ -223,7 +227,7 @@ public static class ProductHealthEvaluator
         foreach (var service in services)
         {
             var rank = MatchRank(service, expectedServiceName, expectedNormalized);
-            if (rank == NoMatch)
+            if (rank == NoMatch || (rank >= FirstPartialRank && !allowPartial))
             {
                 continue;
             }
@@ -246,6 +250,9 @@ public static class ProductHealthEvaluator
     }
 
     private const int NoMatch = int.MaxValue;
+
+    /// <summary>Bu düzeyden itibaren eşleşme yalnızca adın içinde geçmesine dayanır.</summary>
+    private const int FirstPartialRank = 4;
 
     private static int MatchRank(ServiceSnapshotDto service, string expectedServiceName, string expectedNormalized)
     {
