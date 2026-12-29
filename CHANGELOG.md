@@ -31,6 +31,7 @@ Neyin güvenli, neyin riskli sayılacağı artık yönetim konsolundan ayarlanı
 
 ### Diğer
 - Birim testleri 114'ten 177'ye çıktı; uçtan uca testlere dört senaryo (UC-18–21) eklendi. Kurulum testi, önceden bırakılmış ayar dosyasını ve klasör izinlerini de doğrular.
+- Yeni sürüm main dalına alındığında CI, kurup denediği dosyalarla taslak bir GitHub release hazırlar; yayınlamak elle yapılır.
 
 ## 1.6.0 — 14 Kasım 2026
 

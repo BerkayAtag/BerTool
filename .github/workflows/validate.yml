@@ -86,3 +86,36 @@ jobs:
           path: dist/*/*
           if-no-files-found: error
           retention-days: 14
+  # Yeni bir sürüm main'e alındığında, yukarıda kurulup denenen dosyaların
+  # kendisiyle taslak bir release hazırlar. Taslak herkese açık değildir;
+  # yayınlamak ayrı ve elle yapılan bir adımdır.
+  draft-release:
+    needs: windows
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare draft release from the verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^#define MyAppVersion "\(.*\)"\r\{0,1\}$/\1/p' Installer/BerToolSetup.iss)
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag zaten var; yeni taslak oluşturulmadı."
+            exit 0
+          fi
+          gh run download "$GITHUB_RUN_ID" --name BerTool-setup-win-x64 --dir artifact
+          cd "artifact/$version"
+          for name in "BerTool.Client.Setup-$version.exe" "BerTool.Server.Setup-$version.exe"; do
+            grep -qi "$(sha256sum "$name" | cut -d' ' -f1)" SHA256SUMS.txt || { echo "$name özeti SHA256SUMS.txt ile uyuşmuyor"; exit 1; }
+          done
+          awk -v heading="## $version " 'index($0, "## ") == 1 { on = index($0, heading) == 1; next } on' "$GITHUB_WORKSPACE/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BerTool $version" --notes-file "$RUNNER_TEMP/notes.md" ./*
